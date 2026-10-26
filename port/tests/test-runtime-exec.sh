@@ -29,6 +29,8 @@ chmod 0755 "${TEST_ROOT}/system/lib/ld-linux.so.3"
 system_output="$(HISTB_SYSTEM_LOADER="${TEST_ROOT}/system/lib/ld-linux.so.3" \
     HISTB_SYSTEM_USR_LIB="${TEST_ROOT}/system/usr/lib" \
     HISTB_SYSTEM_LIB="${TEST_ROOT}/system/lib" \
+    HISTB_SYSTEM_USR_LIB64="${TEST_ROOT}/system/usr/lib64-absent" \
+    HISTB_SYSTEM_LIB64="${TEST_ROOT}/system/lib64-absent" \
     HISTB_SYSTEM_ALSA_CONFIG="${TEST_ROOT}/system/usr/share/alsa/alsa.conf" \
     "${RUNNER}" "${TEST_ROOT}/runtime" \
     "${TEST_ROOT}/runtime/bin/program" alpha beta)"
@@ -41,6 +43,8 @@ ln -s runtime "${TEST_ROOT}/current"
 linked_output="$(HISTB_SYSTEM_LOADER="${TEST_ROOT}/system/lib/ld-linux.so.3" \
     HISTB_SYSTEM_USR_LIB="${TEST_ROOT}/system/usr/lib" \
     HISTB_SYSTEM_LIB="${TEST_ROOT}/system/lib" \
+    HISTB_SYSTEM_USR_LIB64="${TEST_ROOT}/system/usr/lib64-absent" \
+    HISTB_SYSTEM_LIB64="${TEST_ROOT}/system/lib64-absent" \
     HISTB_SYSTEM_ALSA_CONFIG="${TEST_ROOT}/system/usr/share/alsa/alsa.conf" \
     "${RUNNER}" "${TEST_ROOT}/current" \
     "${TEST_ROOT}/current/bin/program" linked path)"
@@ -52,6 +56,8 @@ set +e
 system_incomplete_output="$(HISTB_SYSTEM_LOADER="${TEST_ROOT}/system/lib/ld-linux.so.3" \
     HISTB_SYSTEM_USR_LIB="${TEST_ROOT}/system/usr/lib" \
     HISTB_SYSTEM_LIB="${TEST_ROOT}/system/lib" \
+    HISTB_SYSTEM_USR_LIB64="${TEST_ROOT}/system/usr/lib64-absent" \
+    HISTB_SYSTEM_LIB64="${TEST_ROOT}/system/lib64-absent" \
     "${RUNNER}" "${TEST_ROOT}/runtime" \
     "${TEST_ROOT}/runtime/bin/program" 2>&1)"
 system_incomplete_rc=$?

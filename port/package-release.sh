@@ -15,22 +15,23 @@ source "${SCRIPT_DIR}/env.sh" >/dev/null
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec"
 PACKAGE_ROOT="${HISTB_WORK_ROOT}/artifacts/releases"
 STAGE_ROOT="${HISTB_WORK_ROOT}/build/release-package"
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${HISTB_EMUELEC_ROOT}" show -s --format=%ct HEAD)}"
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${HISTB_GIT_ROOT}" show -s --format=%ct HEAD)}"
 RECIPE_SHA256="$(
   (
-    cd "${HISTB_EMUELEC_ROOT}"
-    find tools/histb -path 'tools/histb/.git' -prune -o -type f -print0 |
+    cd "${HISTB_EMUELEC_TOOL_ROOT}"
+    find . -path './.git' -prune -o -name '__pycache__' -prune \
+      -o -type f -print0 |
       LC_ALL=C sort -z | xargs -0 sha256sum
   ) | sha256sum | awk '{print $1}'
 )"
-BASE_REVISION="$(git -C "${HISTB_EMUELEC_ROOT}" rev-parse --short=12 HEAD)"
+BASE_REVISION="$(git -C "${HISTB_GIT_ROOT}" rev-parse --short=12 HEAD)"
 REVISION="${BASE_REVISION}-r${RECIPE_SHA256:0:12}"
-SDK_REVISION="$(git -C "${HISTB_SDK_ROOT}" rev-parse HEAD)"
+SDK_REVISION="$(git -C "${HISTB_SDK_ROOT}" rev-parse HEAD 2>/dev/null || echo unknown)"
 BUILD_DATE="$(date -u -d "@${SOURCE_DATE_EPOCH}" +%Y%m%dT%H%M%SZ)"
 RELEASE_ID="histb-emuelec-${BUILD_DATE}-${REVISION}"
 RELEASE_STAGE="${STAGE_ROOT}/${RELEASE_ID}"
 ARCHIVE="${PACKAGE_ROOT}/${RELEASE_ID}.tar.gz"
-ROOTFS_IMAGE="${HISTB_OUT_ROOT}/image/emmc_image/rootfs_6846M.ext4"
+ROOTFS_IMAGE="${HISTB_ROOTFS_IMAGE}"
 CORE_NAMES=(
   fceumm gambatte gpsp mgba picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
@@ -109,10 +110,18 @@ cp -a "${OVERLAY}/share/retroarch" "${RELEASE_STAGE}/share/"
 cp -a "${OVERLAY}/share/libretro" "${RELEASE_STAGE}/share/"
 cp -a "${OVERLAY}/share/sdl" "${RELEASE_STAGE}/share/"
 cp -a "${OVERLAY}/share/licenses" "${RELEASE_STAGE}/share/"
-
-for pattern in \
-    'libSDL2-2.0.so*' 'libSDL2_mixer-2.0.so*' 'libogg.so*' 'libvorbis.so*' \
-    'libvorbisenc.so*' 'libvorbisfile.so*' 'libfreeimage*.so*' 'libcurl.so*'; do
+if [[ -d "${OVERLAY}/share/alsa" ]]; then
+  # MV200 builds alsa-lib itself; ship its configuration with the runtime.
+  cp -a "${OVERLAY}/share/alsa" "${RELEASE_STAGE}/share/"
+fi
+library_patterns=(
+  'libSDL2-2.0.so*' 'libSDL2_mixer-2.0.so*' 'libogg.so*' 'libvorbis.so*'
+  'libvorbisenc.so*' 'libvorbisfile.so*' 'libfreeimage*.so*' 'libcurl.so*'
+)
+if [[ "${HISTB_ALSA_BUILD_NEEDED}" = 1 ]]; then
+  library_patterns+=('libasound.so*')
+fi
+for pattern in "${library_patterns[@]}"; do
   matches=("${OVERLAY}/lib/"${pattern})
   if [[ ! -e "${matches[0]}" && ! -L "${matches[0]}" ]]; then
     echo "missing runtime library family: ${pattern}" >&2
@@ -134,8 +143,8 @@ emuelec_port_revision=${REVISION}
 recipe_sha256=${RECIPE_SHA256}
 sdk_revision=${SDK_REVISION}
 toolchain=$(${CC} -dumpversion)
-target=hi3798mv100-hi3798mdmo1g
-abi=ARMv7 EABI5 softfp
+target=${HISTB_TARGET_ID}
+abi=${HISTB_ABI_LABEL}
 frontend=EmulationStation 2afe6efec4e09176882d98323bda5d3f664870a7
 retroarch=ccbff758b46556407d1b9931a72cfcc46201276d
 fceumm=236ccdfc911e84c60fea6b9d0699c2d440a8de14
@@ -157,8 +166,10 @@ emuelec_carbon_theme=62509737c2f732b81ce7bf37f6c4c3b82dafae28
 emuelec_carbon_theme_source_sha256=214bb1bb7245caa1a31cf6c28ffebb8c0bce24fd3b656890a5e9ea2428bdf97e
 sdk_config_sha256=${SDK_CONFIG_SHA256}
 rootfs_partition_sha256=${ROOTFS_SHA256}
-rootfs_partition_logical_size=7178551296
-storage_layout=p9-root-ext4
+rootfs_partition_logical_size=${HISTB_ROOTFS_LOGICAL_SIZE}
+rootfs_partition=${HISTB_ROOTFS_PART}
+rootfs_device=/dev/${HISTB_ROOTFS_DEVICE}
+storage_layout=${HISTB_ROOTFS_PART}-root-ext4
 autostart_default=enabled
 ssh_bind=opt-in-configured-address:22
 EOF

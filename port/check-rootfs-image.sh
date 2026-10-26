@@ -15,15 +15,16 @@ source "${SCRIPT_DIR}/rootfs-image-lib.sh"
 histb_prepare_sparse_tools
 
 ARCHIVE="$(readlink -m "$1")"
-ROOTFS_LOGICAL_SIZE=7178551296
-SPARSE_IMAGE="${HISTB_OUT_ROOT}/image/emmc_image/rootfs_6846M.ext4"
+ROOTFS_LOGICAL_SIZE="${HISTB_ROOTFS_LOGICAL_SIZE}"
+SPARSE_IMAGE="${HISTB_ROOTFS_IMAGE}"
 AUDIT_ROOT="${HISTB_WORK_ROOT}/build/rootfs-image-audit"
 RAW_IMAGE="${AUDIT_ROOT}/rootfs.raw.ext4"
 IMAGE_DUMP_ROOT="${AUDIT_ROOT}/image"
 PACKAGE_DUMP_ROOT="${AUDIT_ROOT}/package"
 REPORT="${HISTB_WORK_ROOT}/artifacts/rootfs-image-audit.txt"
 RELEASE_ID="$(basename "${ARCHIVE}" .tar.gz)"
-MIN_ROOTFS_FREE_BYTES=6442450944
+MIN_ROOTFS_FREE_BYTES="${HISTB_ROOTFS_MIN_FREE_BYTES}"
+ROOT_STORAGE_MARKER="${HISTB_STORAGE_MARKER}"
 CORE_NAMES=(
   fceumm gambatte gpsp mgba picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
@@ -72,8 +73,8 @@ IMAGE_RUNTIME="${IMAGE_DUMP_ROOT}/emuelec"
 [[ -x "${IMAGE_RUNTIME}/bin/retroarch" ]]
 [[ -f "${IMAGE_RUNTIME}/BUILD-INFO" ]]
 grep -qx 'kind=rootfs-runtime' "${IMAGE_RUNTIME}/BUILD-INFO"
-grep -qx 'target=hi3798mv100-hi3798mdmo1g' "${IMAGE_RUNTIME}/BUILD-INFO"
-grep -qx 'abi=ARMv7 EABI5 softfp' "${IMAGE_RUNTIME}/BUILD-INFO"
+grep -qx "target=${HISTB_TARGET_ID}" "${IMAGE_RUNTIME}/BUILD-INFO"
+grep -qx "abi=${HISTB_ABI_LABEL}" "${IMAGE_RUNTIME}/BUILD-INFO"
 [[ -x "${IMAGE_RUNTIME}/bin/histb-core-probe" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/histb-runtime-exec" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/histb-controller-db-select" ]]
@@ -189,12 +190,21 @@ dump_and_compare /etc/init.d/S91histb-tf-storage \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S91histb-tf-storage"
 dump_and_compare /etc/init.d/S95emuelec \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S95emuelec"
-for helper in histb-emuelec-stop histb-emuelec-supervisor histb-manual-smoke \
-  histb-preflight histb-release-rollback histb-run-retroarch histb-storage-init \
-  histb-storage-guard histb-tf-storage histb-tf-core-select; do
+for helper in histb-emuelec-stop histb-emuelec-supervisor \
+  histb-manual-smoke histb-preflight histb-release-rollback histb-run-retroarch \
+  histb-storage-init histb-storage-guard histb-tf-storage histb-tf-core-select; do
   dump_and_compare "/usr/bin/${helper}" \
     "${SCRIPT_DIR}/rootfs-overlay/usr/bin/${helper}"
 done
+# Dropbear execs its SFTP subsystem helper from a compiled-in path; without it
+# every SFTP client (MobaXterm/WinSCP/FileZilla) fails on the device while SSH
+# login still works.  MV100 images are 32-bit and never stage the AArch64
+# helper, so the gate only applies to the MV200 profile.
+if [[ "${HISTB_TARGET}" = mv200 ]]; then
+  dump_and_compare /usr/libexec/sftp-server \
+    "${SCRIPT_DIR}/rootfs-overlay/usr/libexec/sftp-server"
+fi
+
 dump_and_compare /usr/bin/histb-install-release \
   "${SCRIPT_DIR}/target/install-release.sh"
 dump_and_compare /emuelec/scripts/emuelec-utils \
@@ -229,14 +239,38 @@ grep -qx 'histb-emuelec-storage-v1' \
 grep -Fq '"${STATE_ROOT}/enable-autostart"' \
   "${AUDIT_ROOT}/integration/etc/init.d/S95emuelec"
 
-p9_marker="${AUDIT_ROOT}/integration/etc/histb-emuelec-p9-root-storage-v1"
-debugfs -R "dump -p /etc/histb-emuelec-p9-root-storage-v1 ${p9_marker}" \
+root_marker="${AUDIT_ROOT}/integration/etc/${ROOT_STORAGE_MARKER}"
+debugfs -R "dump -p /etc/${ROOT_STORAGE_MARKER} ${root_marker}" \
   "${RAW_IMAGE}" >/dev/null 2>&1
-grep -qx 'histb-emuelec-p9-root-storage-v1' "${p9_marker}"
+grep -qx "${ROOT_STORAGE_MARKER}" "${root_marker}"
 grep -Fq 'HISTB_ENABLE_NETWORK' \
   "${AUDIT_ROOT}/integration/etc/init.d/S81histb-network"
 grep -Fq 'HISTB_ENABLE_SSH' \
   "${AUDIT_ROOT}/integration/etc/init.d/S82dropbear"
+
+# Kernel module policy decides whether /dev/fb0 and /dev/mali ever appear.
+# MV100 must keep the SDK module tree out of its board kernel; MV200 must load
+# it, otherwise EmuELEC cannot start and the boot logo stays on screen.
+kmod_config="${AUDIT_ROOT}/integration/etc/default/histb-kmod"
+mkdir -p "$(dirname "${kmod_config}")"
+debugfs -R "dump -p /etc/default/histb-kmod ${kmod_config}" "${RAW_IMAGE}" >/dev/null 2>&1
+grep -qx "HISTB_KMOD_LOAD=${HISTB_KMOD_LOAD}" "${kmod_config}"
+grep -qx "HISTB_KMOD_EXPECTED_KERNEL=${HISTB_KMOD_EXPECTED_KERNEL}" "${kmod_config}"
+if [[ "${HISTB_KMOD_LOAD}" = 1 ]]; then
+  for kmod_path in /kmod/load /kmod/hi_fb.ko /kmod/mali.ko; do
+    debugfs -R "stat ${kmod_path}" "${RAW_IMAGE}" 2>/dev/null | grep -Fq 'Inode:' || {
+      echo "rootfs is missing kernel module input: ${kmod_path}" >&2
+      exit 1
+    }
+  done
+  grep -Fq 'module_vermagic' \
+    "${AUDIT_ROOT}/integration/etc/init.d/S90modules"
+  # busybox 1.26 tr cannot complement [:print:], so vermagic must be read with
+  # grep -a and only fall back to the byte split; otherwise every real module
+  # looks like it has "no vermagic" and the image never loads its drivers.
+  grep -Fq "grep -a -o -m1 'vermagic=" \
+    "${AUDIT_ROOT}/integration/etc/init.d/S90modules"
+fi
 
 TEST_ROM_ROOT="${IMAGE_DUMP_ROOT}/storage/roms/nes"
 TEST_ROM="${TEST_ROM_ROOT}/240p Test Mini v0.23.nes"
@@ -282,9 +316,9 @@ rootfs_minimum_free_bytes=${MIN_ROOTFS_FREE_BYTES}
 integration_files_verified=18
 shutdown_stop_before_umount=yes
 autostart_default=enabled
-storage_layout=p9-root-ext4
+storage_layout=${HISTB_ROOTFS_PART}-root-ext4
 storage_marker_default=present
-p9_root_guard=mmcblk0p9-via-sysfs
+root_partition_guard=/dev/${HISTB_ROOTFS_DEVICE}-via-sysfs
 dropbear_ssh=opt-in-configured-address
 result=PASS
 EOF

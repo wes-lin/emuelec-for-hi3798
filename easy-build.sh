@@ -3,6 +3,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Build outputs (artifacts/, build/, cache/) may live outside the repository.
+# Keep the space and filesystem checks aligned with port/env.sh.
+WORK_ROOT="$(readlink -m "${HISTB_WORK_ROOT:-${SCRIPT_DIR}}")"
+export HISTB_WORK_ROOT="${WORK_ROOT}"
 MODE=build
 case "${1:-}" in
   '') ;;
@@ -64,6 +68,25 @@ case "${filesystem}" in
     ;;
 esac
 
+if [[ "${WORK_ROOT}" != "${SCRIPT_DIR}" ]]; then
+  work_filesystem="$(stat -f -c %T "${WORK_ROOT}" 2>/dev/null || true)"
+  case "${work_filesystem}" in
+    ext2/ext3|ext4) ;;
+    *)
+      say_error "HISTB_WORK_ROOT is on ${work_filesystem:-an unknown filesystem}, not Linux ext4: ${WORK_ROOT}" \
+        "Point HISTB_WORK_ROOT at an ext4 directory, or unset it to build inside the repository."
+      exit 1
+      ;;
+  esac
+fi
+
+TARGET="${HISTB_TARGET:-mv100}"
+if [[ "${TARGET}" = mv200 ]]; then
+  # MV200 additionally produces the USB boot image (FAT32 boot partition).
+  REQUIRED_COMMANDS+=(mkfs.fat)
+  APT_PACKAGES+=(dosfstools)
+fi
+
 missing=()
 for command_name in "${REQUIRED_COMMANDS[@]}"; do
   command -v "${command_name}" >/dev/null 2>&1 || missing+=("${command_name}")
@@ -87,7 +110,7 @@ if command -v dpkg-query >/dev/null 2>&1; then
   fi
 fi
 
-free_kib="$(df -Pk "${SCRIPT_DIR}" | awk 'NR == 2 { print $4 }')"
+free_kib="$(df -Pk "${WORK_ROOT}" | awk 'NR == 2 { print $4 }')"
 case "${free_kib}" in ''|*[!0-9]*) free_kib=0 ;; esac
 required_gib=40
 if [[ "${MODE}" = check || "${MODE}" = setup ]]; then required_gib=8; fi
@@ -109,6 +132,7 @@ done
 
 echo "Computer check passed."
 echo "  project:    ${SCRIPT_DIR}"
+echo "  work root:  ${WORK_ROOT}"
 echo "  filesystem: ${filesystem}"
 echo "  free space: $((free_kib / 1024 / 1024)) GiB"
 
@@ -129,6 +153,9 @@ echo "Starting the full build. This can take roughly 1-3 hours on a typical PC."
 
 echo
 echo "Build finished successfully."
-echo "  rootfs and release files: ${SCRIPT_DIR}/artifacts"
-echo "  copy-ready TF package:    ${SCRIPT_DIR}/artifacts/tf-card"
-echo "  complete build log:       ${SCRIPT_DIR}/logs/histb-emuelec-build-all.log"
+echo "  rootfs and release files: ${WORK_ROOT}/artifacts"
+echo "  copy-ready TF package:    ${WORK_ROOT}/artifacts/tf-card"
+if [[ -d "${WORK_ROOT}/artifacts/usb-boot" ]]; then
+  echo "  MV200 USB boot package:   ${WORK_ROOT}/artifacts/usb-boot"
+fi
+echo "  complete build log:       ${WORK_ROOT}/logs/histb-emuelec-build-all.log"

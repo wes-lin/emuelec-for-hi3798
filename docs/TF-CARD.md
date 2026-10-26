@@ -14,12 +14,19 @@
   明确报告为 `SD` 的唯一外置分区。
 - 内置 rootfs 所在的 eMMC 父设备会被明确排除。多个外置分区同时匹配时拒绝
   自动选择，并提示配置 UUID/标签。
+- 从 U 盘启动（`root=/dev/sda2`）时规则不变：eMMC 不是根设备，TF 卡仍按内核
+  报告的 `SD` 类型识别并挂到 `/media/emuelec-tf`，`TF Card -` 系统照常可用。
+  此时 eMMC 上的分区不会被当作 TF 卡数据盘自动挂载。
 
 ## 准备目录
 
-最省事的方式是把仓库中已经按目标目录组织好的 `tf-card/EmuELEC` 整个复制到
-TF 卡根目录；完整构建也会在 `artifacts/tf-card/` 生成同结构、与本次核心
-完全对应的包。随后自行创建 `bios/`、`roms/` 并加入自己合法持有的文件。
+完整构建会在 `artifacts/tf-card/` 生成与本次目标核心完全对应的包，把其中的
+`EmuELEC` 整个复制到 TF 卡根目录即可。随后自行创建 `bios/`、`roms/` 并加入
+自己合法持有的文件。
+
+仓库内另提交了一份 `tf-card/EmuELEC` 快照，它是 **MV100（32 位 ARM）** 构建的；
+Hi3798MV200 是 AArch64，必须使用自己构建生成的 `artifacts/tf-card/EmuELEC`，
+不能把 32 位核心混入 MV200 的卡。
 
 最终结构如下：
 
@@ -111,7 +118,8 @@ sha256sum *_libretro.so > cores.sha256
 
 1. 文件名属于 10 个支持核心之一；
 2. `cores.sha256` 中恰好有一条对应记录且内容哈希相同；
-3. 文件是 32 位 little-endian ARM ELF，且没有 hard-float ABI 标志；
+3. 文件 ABI 与运行中的系统一致（MV100：32 位 little-endian ARM ELF 且无 hard-float
+   标志；MV200：64 位 little-endian AArch64 ELF）；
 4. 在目标机上用同一动态加载器执行 `dlopen(RTLD_NOW)`，依赖完整并含必要的
    libretro 入口函数。
 

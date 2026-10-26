@@ -45,14 +45,20 @@ cd emuelec-for-hi3798mv100
 
 ./easy-build.sh --check          # 只检查电脑，几秒钟
 ./easy-build.sh --setup-only     # 准备固定版本源码，不编译
-./build-flash-image.sh           # 完整编译 + 生成 p9 镜像和 TF 目录，约 1–3 小时
+./build-flash-image.sh           # 完整编译 + 生成 rootfs 镜像和 TF 目录，约 1–3 小时
 ```
 
-成功后最后几行是：
+默认编译 Hi3798MV100（p9/rootfs）。编译 Hi3798MV200 时先设置目标：
+
+```bash
+export HISTB_TARGET=mv200        # Hi3798MV200：AArch64、七分区、p7/rootfs
+```
+
+成功后最后几行是（分区随目标变化：MV100 为 p9，MV200 为 p7）：
 
 ```text
 Everything required for an almost ready-to-play installation is present.
-  burnable p9/rootfs image: .../artifacts/flash/histb-emuelec-...-p9-rootfs.img
+  burnable <分区>/rootfs image: .../artifacts/flash/histb-emuelec-...-p7-rootfs.img
   copy-ready TF directory: .../artifacts/tf-card
 ```
 
@@ -63,30 +69,31 @@ Everything required for an almost ready-to-play installation is present.
 
 ## 1. 你真的需要编译吗
 
-| 你的目的 | 是否需要编译 |
-|---|---|
+| 你的目的                               | 是否需要编译                                                                                             |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | 只想把模拟器核心、手柄数据库放到 TF 卡 | **不需要**。仓库里的 `tf-card/EmuELEC` 就是已验证的成品，直接复制到卡根目录，见 [TF-CARD.md](TF-CARD.md) |
-| 需要 p9/rootfs 镜像（写入盒子的系统分区） | **需要**。仓库不提供成品镜像，只能自己编译 |
-| 想改模拟器、前端、启动脚本、默认密码等 | **需要** |
+| 需要 rootfs 镜像（写入盒子的系统分区） | **需要**。仓库不提供成品镜像，只能自己编译                                                               |
+| 想改模拟器、前端、启动脚本、默认密码等 | **需要**                                                                                                 |
 
-编译得到的是 **只能写入 p9 分区的 rootfs 镜像**，不是整盘刷机包。写入范围和
-风险见 [README 的完整 p1–p9 边界](../README.md#完整-p1p9-文件的边界)。编译
-成功只说明源码和镜像通过了检查，不代表已经在你的盒子上验收。
+编译得到的是 **只能写入目标 rootfs 分区的镜像**（MV100 为 p9，MV200 为 p7），
+不是整盘刷机包。写入范围和风险见
+[README 的完整分区边界](../README.md#完整-p1p9-文件的边界)。编译成功只说明源码和
+镜像通过了检查，不代表已经在你的盒子上验收。
 
 ---
 
 ## 2. 电脑要求
 
-| 项目 | 要求 | 说明 |
-|---|---|---|
-| CPU 架构 | **x86-64**（Intel/AMD） | SDK 自带的交叉编译器只能在 x86 主机上运行；ARM 的 Mac、树莓派、ARM 版 Linux 不行 |
-| 系统 | **Ubuntu 24.04 LTS**（已验证） | 原生安装、虚拟机或 Windows 的 WSL2 都可以。其他发行版未验证 |
-| 文件系统 | 仓库必须在 **ext4** 上 | 不能放在 NTFS/FAT/exFAT、`/mnt/c`、`/mnt/d`、`/mnt/e`、虚拟机共享文件夹里 |
-| 磁盘 | 最低 40 GiB 空闲，建议 50 GiB 以上 | 脚本会检查，不足 40 GiB 直接拒绝开始完整编译 |
-| 内存 | 建议 8 GiB 以上 | 内存小时需要调低并行数，见 [7.3](#73-并行数与内存) |
-| 网络 | 能访问 GitHub 和 gitcode.com | 国内一般需要代理，见 [第 5 节](#5-网络与代理国内用户必看) |
-| 时间 | 约 1–3 小时 | 取决于 CPU、磁盘和首次下载速度 |
-| 路径 | 不能含空格 | 例如 `~/emuelec-for-hi3798mv100` 可以，`~/my build/...` 不行 |
+| 项目     | 要求                               | 说明                                                                             |
+| -------- | ---------------------------------- | -------------------------------------------------------------------------------- |
+| CPU 架构 | **x86-64**（Intel/AMD）            | SDK 自带的交叉编译器只能在 x86 主机上运行；ARM 的 Mac、树莓派、ARM 版 Linux 不行 |
+| 系统     | **Ubuntu 24.04 LTS**（已验证）     | 原生安装、虚拟机或 Windows 的 WSL2 都可以。其他发行版未验证                      |
+| 文件系统 | 仓库必须在 **ext4** 上             | 不能放在 NTFS/FAT/exFAT、`/mnt/c`、`/mnt/d`、`/mnt/e`、虚拟机共享文件夹里        |
+| 磁盘     | 最低 40 GiB 空闲，建议 50 GiB 以上 | 脚本会检查，不足 40 GiB 直接拒绝开始完整编译                                     |
+| 内存     | 建议 8 GiB 以上                    | 内存小时需要调低并行数，见 [7.3](#73-并行数与内存)                               |
+| 网络     | 能访问 GitHub 和 gitcode.com       | 国内一般需要代理，见 [第 5 节](#5-网络与代理国内用户必看)                        |
+| 时间     | 约 1–3 小时                        | 取决于 CPU、磁盘和首次下载速度                                                   |
+| 路径     | 不能含空格                         | 例如 `~/emuelec-for-hi3798mv100` 可以，`~/my build/...` 不行                     |
 
 **为什么非要 ext4？** 厂商 SDK 里有只差大小写的同名文件、Unix 权限位和软链接。
 Windows 的 NTFS 目录（包括 WSL 里的 `/mnt/c` 等）无法可靠保存它们，编译会
@@ -204,10 +211,10 @@ sudo apt install -y \
 
 编译过程会联网访问下面这些地址：
 
-| 用途 | 地址 |
-|---|---|
-| 本仓库、EmuELEC、RetroArch、各模拟器核心 | `github.com`、`api.github.com`、`codeload.github.com` |
-| 厂商 HiSTBLinux SDK | `gitcode.com` |
+| 用途                                                 | 地址                                                                      |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- |
+| 本仓库、EmuELEC、RetroArch、各模拟器核心             | `github.com`、`api.github.com`、`codeload.github.com`                     |
+| 厂商 HiSTBLinux SDK                                  | `gitcode.com`                                                             |
 | SDL2、FreeImage、curl、Ogg/Vorbis、Dropbear 等源码包 | `libsdl.org`、`sourceforge.net`、`curl.se`、`xiph.org`、`matt.ucc.asn.au` |
 
 GitHub 访问不稳定时，需要让 Ubuntu 终端走代理。`git` 和 `curl` 都会读取下面的
@@ -339,7 +346,7 @@ No files were downloaded or built (--check).
 
 1. 拉取或补全 `sdk/`、`emuelec/` 两个子模块，并核对它们的提交号与
    `WORKSPACE.lock` 完全一致；
-2. 核对 Hi3798MV100 板级配置文件的 SHA-256；
+2. 核对所选目标（MV100 / MV200）板级配置文件的 SHA-256；
 3. 把 `port/` 同步到 `emuelec/tools/histb/`（编译实际使用这份副本）；
 4. 运行 7 组脚本回归测试，并校验仓库自带的 `tf-card/` 成品目录。
 
@@ -354,19 +361,88 @@ SDK 为 2，SDL2/RetroArch/模拟器核心为 4，EmulationStation 为 8。设�
 
 建议取 **CPU 线程数** 和 **内存 GiB 数 ÷ 2** 中较小的那个，例如：
 
-| 电脑（WSL 可用内存） | 建议 |
-|---|---|
-| 8 GiB 及以下 | `HISTB_JOBS=2` |
-| 16 GiB | `HISTB_JOBS=4` |
-| 32 GiB 及以上 | `HISTB_JOBS=8` |
+| 电脑（WSL 可用内存） | 建议           |
+| -------------------- | -------------- |
+| 8 GiB 及以下         | `HISTB_JOBS=2` |
+| 16 GiB               | `HISTB_JOBS=4` |
+| 32 GiB 及以上        | `HISTB_JOBS=8` |
 
 编译中出现 `Killed`、`internal compiler error: Killed` 或
 `Killed signal terminated program cc1plus`，基本就是内存不足，把 `HISTB_JOBS`
 调小后重新运行即可。
 
+### 7.3.1 选择目标：MV100 还是 MV200
+
+`HISTB_TARGET` 决定工具链、ABI、分区布局和 rootfs 大小。默认 `mv100`，保持原有
+行为不变；Hi3798MV200 必须显式设置为 `mv200`：
+
+```bash
+export HISTB_TARGET=mv200
+```
+
+| 项               | `mv100`（默认）                | `mv200`                           |
+| ---------------- | ------------------------------ | --------------------------------- |
+| SoC / 板级目录   | `hi3798mv100` / `hi3798mdmo1g` | `hi3798mv200` / `hi3798mv2dmo`    |
+| 用户态 ABI       | 32 位 ARMv7 EABI5 softfp       | 64 位 AArch64 LP64                |
+| 分区布局         | 九分区                         | 七分区                            |
+| rootfs 分区      | `p9`（`/dev/mmcblk0p9`）       | `p7`（`/dev/mmcblk0p7`）          |
+| data/cadata 分区 | `p13`（仅防误用）              | 无（`HISTB_DATA_DEVICE=none`）    |
+| rootfs 大小      | 6846 MiB                       | 436 MiB                           |
+| 参考 SDK         | `HiSTBLinuxV100R005C00SPC050`  | `HiSTBLinuxV100R005C00SPC060-2`   |
+| alsa-lib         | 使用厂商预置                   | 由 `build-alsa.sh` 自建 64 位版本 |
+
+> 表中的 `data/cadata` 指厂商分区表里的 `cadata`（MV100 参考布局中为 p13，通常
+> 只有几 MiB，属于条件接收/板级数据区），**不是** EmuELEC 的 ROM 或存档区。
+> 本移植从不挂载、格式化或写入该分区，只在 storage guard 中拒绝把它当作
+> rootfs。EmuELEC 的 `/storage`（roms、saves、配置、日志、release）始终位于
+> rootfs 分区内：MV100 为 p9，MV200 为 p7。
+
+该变量必须在一个 shell 中先导出，再运行构建脚本；`port/env.sh` 会在每个脚本
+开头被 source，因此子进程能继承同一目标。切换目标后建议清掉旧的 `build/` 与
+`artifacts/`，避免不同 ABI 的产物混在一起。
+
+如果本机已经有解压好的参考 SDK（例如
+`$HOME/histb/HiSTBLinuxV100R005C00SPC060-2`），不必等脚本重新克隆，可以直接
+指定。SDK 树必须放在 `HISTB_WORK_ROOT` 之内，`port/env.sh` 会拒绝工作根之外的
+SDK、工具链或输出路径：
+
+```bash
+export HISTB_TARGET=mv200
+export HISTB_WORK_ROOT="$HOME/histb"
+export HISTB_SDK_ROOT="$HISTB_WORK_ROOT/HiSTBLinuxV100R005C00SPC060-2"
+./easy-build.sh --setup-only      # 只校验配置，不编译
+```
+
+`scripts/bootstrap-workspace.sh` 允许该目录没有 `.git`：它只校验
+`configs/hi3798mv200/hi3798mv2dmo_hi3798mv200_cfg.mak` 的 SHA-256 是否与
+`WORKSPACE.lock` 中的 `HISTB_SDK_CONFIG_SHA256_MV200` 一致，然后原样使用整棵树，
+不会覆盖或搬动 SDK。校验失败会报 `SDK board config mismatch`，此时说明目录里的
+板级配置和本仓库锁定的版本不同，应换用匹配的 SDK，而不是改校验值。
+
+`HISTB_WORK_ROOT` 同时决定 `artifacts/`、`build/`、`cache/`、`host-tools/`
+的位置，不设置时这些目录都在仓库根目录。SDK 的 `out/` 位于
+`${HISTB_SDK_ROOT}/out/<soc>/<board>/`。工作根必须是 ext4 文件系统。
+
+### 7.3.2 MV200 的模拟器核心汇编适配
+
+MV200 的 BSP 使用 binutils 2.25，其 AArch64 汇编器不接受 `lr` 作为寄存器别名。
+上游 gpsp（`arm/arm64_stub.S`）与 pcsx_rearmed
+（`libpcsxcore/new_dynarec/linkage_arm64.S`）的 64 位后端都写了 `str lr`、
+`mov lr, x21` 一类的指令，会被该汇编器拒绝。移植层提供两个补丁，并由
+`build-libretro-cores.sh` 在解压源码后自动应用（MV100 不编译这两个文件，行为不变）：
+
+| 补丁                                                        | 作用                                               |
+| ----------------------------------------------------------- | -------------------------------------------------- |
+| `port/patches/gpsp-AArch64-lr-register-alias.patch`         | 把 gpsp arm64 后端中的 `lr` 改为架构名 `x30`       |
+| `port/patches/PCSX-ReARMed-AArch64-lr-register-alias.patch` | 把 pcsx_rearmed arm64 linkage 中的 `lr` 改为 `x30` |
+
+10 个核心（fceumm、gambatte、gpsp、mgba、picodrive、snes9x2010、
+mednafen_pce_fast、pcsx_rearmed、fbneo、mame2003_plus）均已在本仓库的 MV200
+配置下完整编译，并通过 ELF ABI（ELF64 AArch64）、GLIBC 与 libretro 入口符号检查。
+
 ### 7.4 第三步：完整编译
 
-推荐用这条命令，它包含完整编译，并在最后再次核对 p9 镜像和 TF 目录的校验值：
+推荐用这条命令，它包含完整编译，并在最后再次核对 rootfs 镜像和 TF 目录的校验值：
 
 ```bash
 HISTB_JOBS=4 ./build-flash-image.sh
@@ -387,7 +463,7 @@ HISTB_JOBS=4 ./build-flash-image.sh
 tmux attach -t build
 ```
 
-**保存完整日志**：`logs/histb-emuelec-build-all.log` 只记录移植层 13 个阶段，
+**保存完整日志**：`logs/histb-emuelec-build-all.log` 只记录移植层 15 个阶段，
 不包含前面的下载和 SDK 编译。想保留从头到尾的完整输出，可以这样运行：
 
 ```bash
@@ -399,26 +475,28 @@ HISTB_JOBS=4 ./build-flash-image.sh 2>&1 | tee "logs/full-build-$(date +%Y%m%d-%
 
 整个流程按顺序执行，任何一步失败都会立即停止，不会把半成品当作成功：
 
-| 顺序 | 终端里看到的 | 做什么 | 备注 |
-|---|---|---|---|
-| 1 | `Computer check passed.` | 电脑检查 | 同 7.1 |
-| 2 | `Workspace ready.` | 准备源码 | 同 7.2（会再运行一次，很快） |
-| 3 | `Downloading ...`、`Pinned ...` | 下载 29 个源码包、2 个 Git 仓库和 CMake 3.20.6，逐个校验 SHA-256 | 保存在 `cache/sources/`，下次不再下载 |
-| 4 | `SDK integration ready` | 生成 SDK 板级配置（p9 rootfs 6846 MiB），给 SDK 打补丁 | 可以重复执行 |
-| 5 | `Building the pinned HiSTBLinux SDK ...` | 编译厂商 SDK：内核、驱动、BusyBox、厂商库 | **最耗时**，维护者机器上约 36 分钟；这期间屏幕输出很多是正常的 |
-| 6 | `[1/13]` | 再次确认 SDK 集成 | |
-| 7 | `[2/13]` | Dropbear SSH 服务端 | |
-| 8 | `[3/13]` `[4/13]` | EGL/GLES2、EGL/GLES1 图形冒烟测试程序 | 验证 Mali-450 fbdev 图形库能正确链接 |
-| 9 | `[5/13]` | SDL2（Mali-fbdev 后端） | |
-| 10 | `[6/13]` | RetroArch | |
-| 11 | `[7/13]` | 10 个 libretro 模拟器核心 | 较耗时 |
-| 12 | `[8/13]` | EmulationStation 及其依赖 | 较耗时，内存占用高 |
-| 13 | `[9/13]` | 运行时文件暂存、配置测试、生成 `artifacts/tf-card/` | |
-| 14 | `[10/13]` | 合成 rootfs 目录（rootbox），装入 SSH、设置 root 账户 | |
-| 15 | `[11/13]` | 生成 Android sparse 格式的 p9 rootfs | |
-| 16 | `[12/13]` | 规范化镜像，`e2fsck` 检查，raw↔sparse 往返逐字节比较 | |
-| 17 | `[13/13]` | 检查所有 ARM 程序的 ABI 和依赖库，打包发布包，生成 p9 烧录镜像 | 出现 `PASS: HiBurn p9/rootfs image is ready` |
-| 18 | `Everything required ...` | `build-flash-image.sh` 最终核对 | 只有用 `build-flash-image.sh` 才有这一步 |
+| 顺序 | 终端里看到的                             | 做什么                                                                          | 备注                                                           |
+| ---- | ---------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 1    | `Computer check passed.`                 | 电脑检查                                                                        | 同 7.1                                                         |
+| 2    | `Workspace ready.`                       | 准备源码                                                                        | 同 7.2（会再运行一次，很快）                                   |
+| 3    | `Downloading ...`、`Pinned ...`          | 下载 29 个源码包、2 个 Git 仓库和 CMake 3.20.6，逐个校验 SHA-256                | 保存在 `cache/sources/`，下次不再下载                          |
+| 4    | `SDK integration ready`                  | 生成 SDK 板级配置（按目标：MV100 p9/6846 MiB，MV200 p7/436 MiB），给 SDK 打补丁 | 可以重复执行                                                   |
+| 5    | `Building the pinned HiSTBLinux SDK ...` | 编译厂商 SDK：内核、驱动、BusyBox、厂商库                                       | **最耗时**，维护者机器上约 36 分钟；这期间屏幕输出很多是正常的 |
+| 6    | `[1/15]`                                 | 再次确认 SDK 集成                                                               |                                                                |
+| 7    | `[2/15]`                                 | Dropbear SSH 服务端                                                             |                                                                |
+| 8    | `[3/15]`                                 | alsa-lib（仅当目标厂商树没有 `libasound` 时构建，MV200 会执行）                 |                                                                |
+| 9    | `[4/15]` `[5/15]`                        | EGL/GLES2、EGL/GLES1 图形冒烟测试程序                                           | 验证 Mali-450 fbdev 图形库能正确链接                           |
+| 10   | `[6/15]`                                 | SDL2（Mali-fbdev 后端）                                                         |                                                                |
+| 11   | `[7/15]`                                 | RetroArch                                                                       |                                                                |
+| 12   | `[8/15]`                                 | 10 个 libretro 模拟器核心                                                       | 较耗时                                                         |
+| 13   | `[9/15]`                                 | EmulationStation 及其依赖                                                       | 较耗时，内存占用高                                             |
+| 14   | `[10/15]`                                | 运行时文件暂存、配置测试、生成 `artifacts/tf-card/`                             |                                                                |
+| 15   | `[11/15]`                                | 合成 rootfs 目录（rootbox），装入 SSH、设置 root 账户                           |                                                                |
+| 16   | `[12/15]`                                | 生成 Android sparse 格式的 rootfs 分区（MV100：p9；MV200：p7）                  |                                                                |
+| 17   | `[13/15]`                                | 规范化镜像，`e2fsck` 检查，raw↔sparse 往返逐字节比较                            |                                                                |
+| 18   | `[14/15]`                                | 检查所有目标 ABI 程序的依赖库，打包发布包，生成烧录镜像                         | 出现 `PASS: HiBurn .../rootfs image is ready`                  |
+| 19   | `[15/15]`                                | 生成 MV200 USB 启动盘（MV100 自动跳过）                                         | 产物在 `artifacts/usb-boot/`                                   |
+| 20   | `Everything required ...`                | `build-flash-image.sh` 最终核对                                                 | 只有用 `build-flash-image.sh` 才有这一步                       |
 
 ### 7.6 中断或失败后怎么继续
 
@@ -436,24 +514,30 @@ HISTB_JOBS=4 ./build-flash-image.sh 2>&1 | tee "logs/full-build-$(date +%Y%m%d-%
 
 ## 8. 编译产物在哪里
 
-| 内容 | 路径 |
-|---|---|
-| **HiBurn 用 p9 烧录镜像** | `artifacts/flash/<版本ID>-p9-rootfs.img` |
-| 该镜像的 SHA-256 | `artifacts/flash/<版本ID>-p9-rootfs.img.sha256` |
-| 镜像信息与审计记录 | `artifacts/flash/<版本ID>-p9-rootfs.info.txt`、`.audit.txt` |
-| 写入范围说明 | `artifacts/flash/FLASH-INSTRUCTIONS.txt` |
-| **可直接复制到 TF 卡的目录** | `artifacts/tf-card/EmuELEC/` |
-| 应用发布包 | `artifacts/releases/` |
-| root 账户策略（默认密码还是自定义） | `artifacts/root-account-policy.txt` |
-| SDK 原始 p9 sparse 镜像 | `sdk/out/hi3798mv100/hi3798mdmo1g/image/emmc_image/rootfs_6846M.ext4` |
-| 移植层构建日志 | `logs/histb-emuelec-build-all.log` |
+| 内容                                | 路径                                                                                                                                                      |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **HiBurn 用 rootfs 烧录镜像**       | `artifacts/flash/<版本ID>-<分区>-rootfs.img`（MV100：`p9`，MV200：`p7`）                                                                                  |
+| 该镜像的 SHA-256                    | `artifacts/flash/<版本ID>-<分区>-rootfs.img.sha256`                                                                                                       |
+| 镜像信息与审计记录                  | `artifacts/flash/<版本ID>-<分区>-rootfs.info.txt`、`.audit.txt`                                                                                           |
+| 写入范围说明                        | `artifacts/flash/FLASH-INSTRUCTIONS.txt`                                                                                                                  |
+| **可直接复制到 TF 卡的目录**        | `artifacts/tf-card/EmuELEC/`                                                                                                                              |
+| **MV200 USB 启动盘**                | `artifacts/usb-boot/*-usb.img`、`.sha256`、`fastboot.bin`、`bootargs.bin`、`README.txt`（仅 MV200；镜像名形如 `*-p7-usb-usb.img`）                        |
+| 应用发布包                          | `artifacts/releases/`                                                                                                                                     |
+| root 账户策略（默认密码还是自定义） | `artifacts/root-account-policy.txt`                                                                                                                       |
+| SDK 原始 rootfs sparse 镜像         | MV100：`sdk/out/hi3798mv100/hi3798mdmo1g/image/emmc_image/rootfs_6846M.ext4`；MV200：`sdk/out/hi3798mv200/hi3798mv2dmo/image/emmc_image/rootfs_436M.ext4` |
+| 移植层构建日志                      | `logs/histb-emuelec-build-all.log`                                                                                                                        |
+
+`artifacts/` 与 `logs/` 默认在仓库根目录；如果设置了 `HISTB_WORK_ROOT`（见
+[7.3.1](#731-选择目标mv100-还是-mv200)），这两个目录就在该目录下。SDK 原始镜像
+位于 `${HISTB_SDK_ROOT}/out/<soc>/<board>/image/emmc_image/`，默认的
+`HISTB_SDK_ROOT` 是仓库内的 `sdk/`，所以表中写成 `sdk/out/...`。
 
 `<版本ID>` 形如 `histb-emuelec-20211020T162750Z-65b3db37ebdc-r1234567890ab`：
 中间是 EmuELEC 固定提交，末尾 `r` 后面 12 位是根据 `port/` 全部文件内容计算的
 配方 ID。只要源码没改，重复编译得到的文件名和内容都相同；改了任何一个文件，
 配方 ID 就会变。
 
-`artifacts/flash/` 里的 `.img` 与 SDK 原始 `rootfs_6846M.ext4` 内容相同，只是把
+`artifacts/flash/` 里的 `.img` 与 SDK 原始 `rootfs_<大小>M.ext4` 内容相同，只是把
 数据块切成不超过 4 MiB 的片段，以满足官方 HiBurn 的传输限制。**写入时用
 `artifacts/flash/` 里的那个。**
 
@@ -478,14 +562,101 @@ cp -r artifacts/flash artifacts/tf-card /mnt/d/emuelec-output/
 复制后在 Windows 上可以用 PowerShell 的 `Get-FileHash 文件名 -Algorithm SHA256`
 再核对一次。
 
-### 8.3 下一步
+### 8.3 USB 启动盘（仅 MV200）
+
+MV200 的 bootloader 由本移植打了 `SDK-fastboot-hush.patch`，启用
+`CONFIG_SYS_HUSH_PARSER`。`emmc_bootargs.txt` 里的 `bootcmd` 会在每次启动时先
+探测 U 盘：
+
+```text
+usb start
+if fatload usb 0:1 0x1FFFFC0 HIKERNEL.BIN; then
+    setenv bootargs ${bootargs_usb}      # root=/dev/sda2
+    bootm 0x1FFFFC0
+fi
+setenv bootargs ${bootargs_emmc}         # root=/dev/mmcblk0p7
+mmc read 0 0x1FFFFC0 0x7000 0x10000
+bootm 0x1FFFFC0
+```
+
+因此：**插着 U 盘开机 → 内核和 rootfs 都从 U 盘；拔掉 U 盘开机 → 完全回 eMMC。**
+不需要 `histb-boot-media`，也不需要改写环境。
+
+内核侧还有一个前提：USB 主机驱动必须**内建**。海思原始 `hi3798mv200_defconfig`
+把 `CONFIG_USB_XHCI_PLATFORM`、`CONFIG_USB_EHCI_HCD_PLATFORM`、
+`CONFIG_USB_OHCI_HCD_PLATFORM` 都写成 `=m`，而设备树里的节点是
+`generic-xhci` / `generic-ehci` / `generic-ohci`，只有这三个 platform 驱动能绑定。
+模块文件又放在 U 盘的 rootfs 里，内核必须先挂上 `/dev/sda2` 才能读它们——鸡生蛋，
+结果是 `VFS: Unable to mount root fs` 后停住。`prepare-sdk-integration.sh` 会自动
+把 `linux-4.4.y.patch` 和 `linux-4.4.y` 两份 defconfig 改成 `=y` 并校验，改完需重新
+编译内核（SDK 根目录下 `source ./env.sh && make linux`），再重新打包 U 盘镜像。
+
+完整构建会在最后一步执行 `package-usb-boot.sh`，自动生成：
+
+- `*-p7-usb-usb.img`：MBR 整盘镜像。p1 是 128 MiB FAT32（内含 `HIKERNEL.BIN`），
+  p2 是 ext4 rootfs（由 `rootfs_436M.ext4` 展开）；
+- 同名 `.sha256` 校验文件；
+- `fastboot.bin` 与 `bootargs.bin`：带上自动探测 `bootcmd` 的 bootloader 副本；
+- `README.txt`。
+
+`package-usb-boot.sh` 需要 `mkfs.fat`（Ubuntu 包 `dosfstools`）。MV100 不会生成
+USB 镜像，`build-all.sh` 会直接跳过这一步。
+
+**第一步：让盒子运行新 bootloader（只需一次）。** 厂版 `fastboot.bin` 没有
+hush，无法在启动时探测 U 盘。两种方式任选：
+
+```bash
+# A. 在盒子系统里（已有 SSH 或串口 shell）
+cd /path/to/artifacts/usb-boot
+dd if=fastboot.bin of=/dev/mmcblk0 bs=512 conv=fsync
+dd if=bootargs.bin of=/dev/mmcblk0p2 bs=512 conv=fsync
+sync
+```
+
+```text
+# B. 用 HiTool（USB 烧写）
+fastboot.bin -> eMMC 用户区 0 偏移（1 MiB 的 boot 分区）
+bootargs.bin -> bootargs 分区（1 MiB 偏移，1 MiB 大小）
+```
+
+**第二步：写 U 盘。** 写到整块 U 盘，不要写到分区：
+
+```bash
+lsblk                      # 先确认设备名，例如 /dev/sdb
+sudo umount /dev/sdb1 2>/dev/null || true
+sudo dd if=artifacts/usb-boot/*-usb.img of=/dev/sdb bs=4M conv=fsync
+```
+
+**第三步：验证。** 串口（TTL）应能看到 `usb start`、`fatload` 输出；插着 U 盘
+启动后 `findmnt /` 显示 `/dev/sda2`，拔掉 U 盘重启后显示 `/dev/mmcblk0p7`。
+eMMC 内容不会因为 U 盘启动而被修改。
+
+注意：
+
+- 第一次刷入新 `fastboot.bin` 前，建议先备份 eMMC 前 2 MiB：
+  `dd if=/dev/mmcblk0 of=boot-backup.img bs=1M count=2`。真刷坏时可用 HiTool
+  或 TTL 重新烧写原厂 `fastboot.bin`。
+- USB 根分区固定为 `/dev/sda2`（U 盘整盘第一个分区 FAT32、第二个分区 ext4）。
+  如果 U 盘被识别成 `sdb`，需要修改 `bootargs_usb`；单盘环境下通常就是 `sda`。
+- U 盘中的内核来自 `hi_kernel.bin`，与 eMMC 使用的是同一份。所以内建 USB 驱动
+  之后必须重编内核并重新打包，只换 rootfs 不会修复 U 盘启动。
+- 如果 U 盘启动后串口/HDMI 只看到日志、进不了 UI，先确认前台不是被 storage 守卫
+  拦下：`HISTB_STORAGE_ROOT=/storage /usr/bin/histb-storage-guard --require-marker`。
+  MV200 的 `/etc/histb-emuelec-root-storage.conf` 由 `prepare-sdk-integration.sh`
+  生成，除 `root_device=mmcblk0p7` 外还必须写入 `usb_root_device=sda2`；缺这一行时
+  守卫会报 `root filesystem is not the authenticated mmcblk0p7 partition`，
+  `S95emuelec` 打印 `HiSTB EmuELEC not started: /storage failed the authenticated
+p9 guard` 后直接跳过前台。守卫本身只接受这两种设备名，其他分区仍会被拒绝。
+
+### 8.4 下一步
 
 - **TF 卡**：把 `tf-card/EmuELEC` 整个文件夹复制到 TF 卡根目录，再放入自己
   合法持有的 BIOS 和游戏，详见 [TF-CARD.md](TF-CARD.md)。
-- **p9 镜像**：只能写入 **EC6108V9C / Hi3798MV100、已确认九分区布局** 的 p9
-  （rootfs）分区。写入前务必备份原机分区；**不能** 当作整盘镜像，也不能写入
-  p1–p8、分区表、boot0、boot1 或 RPMB。详见 README 和
-  `artifacts/flash/FLASH-INSTRUCTIONS.txt`。
+- **rootfs 镜像**：只能写入对应目标、且已确认分区布局的设备 rootfs 分区：
+  MV100 为 **EC6108V9C / Hi3798MV100、九分区布局** 的 p9；
+  MV200 为 **Hi3798MV200、七分区布局** 的 p7。写入前务必备份原机分区；
+  **不能** 当作整盘镜像，也不能写入其他分区、分区表、boot0、boot1 或 RPMB。
+  详见 README 和 `artifacts/flash/FLASH-INSTRUCTIONS.txt`。
 
 ---
 
@@ -539,13 +710,85 @@ HISTB_JOBS=4 ./build-flash-image.sh
   mv artifacts/flash "artifacts/flash-old-$(date +%Y%m%d-%H%M)"
   ```
 
-- 目标平台是 ARMv7 EABI5 **softfp**（Cortex-A7，VFPv3-D16），动态加载器为
-  `/lib/ld-linux.so.3`。不要改成 hard-float（`-mfloat-abi=hard`）：能编译通过，
-  但在盒子上无法运行，编译最后的 ABI 检查也会拒绝。
+- 目标 ABI 由 `HISTB_TARGET` 决定，不要自行覆盖：
+  - `mv100`：ARMv7 EABI5 **softfp**（Cortex-A7，VFPv3-D16），动态加载器
+    `/lib/ld-linux.so.3`，不要改成 `-mfloat-abi=hard`；
+  - `mv200`：**AArch64 LP64**，动态加载器 `/lib/ld-linux-aarch64.so.1`。
+    两种目标都能编译通过但运行不兼容的 ABI，最后的 `check-elf-abi.sh` 会拒绝。
 - 图形走厂商 Mali-450 **fbdev** EGL/GLES，没有 X11、Wayland、DRM/KMS 或 Mesa。
 - 不要在 `sdk/` 目录里手动执行 `make build`。厂商 SDK 自带的 `mksquashfs` 在新版
   Linux 上会崩溃，本项目脚本已经用 `IMAGES=extfs` 绕开；确实需要手动执行时，
   参考 `scripts/build-workspace.sh` 里的完整命令。
+
+### 9.4 MV200 的 Mali-450 厂商 GPU 链路
+
+`HISTB_TARGET=mv200` 使用 SPC060-2 自带的 64 位 Mali 用户态与内核模块，不引入
+Mesa、DRM/KMS 或 X11：
+
+| 环节         | 位置                                          | 说明                                                                                                              |
+| ------------ | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 内核模块     | `out/.../kmod/mali.ko`                        | ELF64 AArch64；由 `/kmod/load` 中的 `insmod mali.ko` 加载（`hi_fb.ko` 之后），`/etc/init.d/S90modules` 执行该脚本 |
+| 内核模块部署 | `rootbox/kmod/mali.ko`                        | SDK rootbox 自带，不要手工删除                                                                                    |
+| 用户态库     | `out/.../lib64/share/libMali.so`              | 厂商原版；`libEGL.so`、`libGLESv1_CM.so`、`libGLESv2.so` 都软链到它                                               |
+| 运行库部署   | `rootbox/usr/lib64/`                          | 已 strip 的 `libMali.so` + 完整的 EGL/GLES 软链；AArch64 动态加载器默认搜索 `/lib64` 与 `/usr/lib64`              |
+| 头文件       | `out/.../include/EGL`、`GLES`、`GLES2`、`KHR` | 编译 `-DEGL_API_FBDEV=1 -DEGL_API_UTGARD=1`                                                                       |
+
+构建顺序与验证点：
+
+1. `build-egl-smoke.sh` / `build-egl-gles1-smoke.sh`：直接链接 `-lEGL -lGLESv2`
+   （或 `-lGLESv1_CM`），产物必须是 `ELF64 AArch64`；
+2. `build-alsa.sh`：MV200 厂商树没有 64 位 `libasound`，先构建并暂存到
+   `/opt/emuelec/lib`；
+3. `build-sdl2.sh`：Mali 启用补丁固定在 `port/patches/SDL2-git-001-enable_mali.patch`，
+   configure 汇总里应出现 `Video drivers : dummy opengl_es2 mali`；
+4. `build-retroarch.sh`：`config.mk` 中 `HAVE_MALI_FBDEV = 1`、`HAVE_EGL = 1`，
+   可执行文件应动态依赖 `libEGL.so`、`libGLESv2.so`；
+5. `build-emulationstation.sh`：用上一步暂存到 `/opt/emuelec/lib` 的 SDL2 构建
+   GLES1 界面（`-DGLES=ON -DGL=OFF`），并自带 `libogg`/`libvorbis`/`SDL2_mixer`/
+   `FreeImage`/`curl` 源码包；产物应动态依赖 `libEGL.so`、`libGLESv1_CM.so`。
+   依赖前缀和构建目录都带 `HISTB_TARGET`
+   （`build/emulationstation-deps-${HISTB_TARGET}-prefix-v1`、
+   `build/emulationstation-<commit>-histb-${HISTB_TARGET}-v1`），MV100 与 MV200
+   不会互相复用 32 位/64 位库；
+6. 运行时 `run-retroarch.sh` 与 `run-emulationstation.sh` 均默认
+   `SDL_VIDEODRIVER=mali`，其 `MALI_Available()` 以 `/dev/fb0` 是否存在决定是否启用。
+
+排查提示：
+
+- 出现 `mali-fbdev: Could not open framebuffer device`：确认 `hi_fb.ko` 与
+  `mali.ko` 已加载，且 `/dev/fb0` 存在；
+- 出现 `cannot find -lasound` 或 `alsa/asoundlib.h: No such file`：MV200 必须
+  先跑 `build-alsa.sh`，并让 RetroArch 的 `CFLAGS` 带上
+  `-I${HISTB_ALSA_INCLUDE}`、`LDFLAGS` 带上 `-L$(dirname "$HISTB_ALSA_LIBRARY")`；
+- 出现 `lvalue required as unary '&' operand`（`es-app/src/ApiSystem.cpp` 的
+  `WEXITSTATUS(pclose(pipe))`）：这是 glibc 2.22 的 `__WAIT_INT()` 在 C++ 下展开成
+  `(*(int *) &(status))` 造成的，工具链只提供这一版 glibc。
+  `port/patches/EmulationStation-Glibc222WaitStatus-HiSTB.patch` 已把退出码先存进局部
+  变量再解码，不要删除这个补丁；
+- 图形库只认 fbdev：不要额外加 `-DEGL_API_GBM` 或链接 `libgbm`/`libdrm`；
+- `rootbox_compose` 在 `test -x .../target/install-release.sh` 处失败：SPC060-2 的
+  `rootbox.mak` 默认把工具树解析为 `<work>/emuelec/tools/histb`，本仓库实际是
+  `<repo>/port`。`port/env.sh` 已导出 `HISTB_EMUELEC_TOOL_ROOT=${HISTB_TOOLS_DIR}`，
+  不要在外部覆盖它；
+- `python3: can't open file '.../source/rootfs/scripts/check_sparse_ext4.py'`：
+  SPC060-2 的 `extfs` 规则引用了发布树里并不存在的脚本。`prepare-sdk-integration.sh`
+  会把 `port/scripts/check_sparse_ext4.py` 安装到该路径（内容相同则跳过），不要手工
+  修改厂商 `Makefile`；
+- `rootfs runtime recipe differs from release recipe`：`stage-runtime.sh` 的
+  `RUNTIME_RECIPE_SHA256` 与 `package-release.sh` 的 `RECIPE_SHA256` 必须使用同一算法
+  （`cd ${HISTB_EMUELEC_TOOL_ROOT}` 后对 `find .` 做相对路径哈希，排除 `.git` 与
+  `__pycache__`）。若手工改过其中一处，先删除 `port/scripts/__pycache__` 再重跑；
+- `missing pinned RetroArch checkout` 或 `missing pinned RetroArch joypad profiles`：
+  缓存仓库缺少固定 commit，需要先
+  `git -C cache/sources/retroarch.git fetch --depth 1 origin <commit>` 和
+  `git -C cache/sources/retroarch-joypad-autoconfig.git fetch --depth 1 origin <commit>`。
+
+> 2026-10-24：MV200 的完整流水线（14 个构建阶段）已完整跑通；2026-10-26
+> 新增的 USB 启动盘打包（第 15 步）也已单独验证通过。产物为
+> `out/hi3798mv200/hi3798mv2dmo/image/emmc_image/rootfs_436M.ext4`（Android sparse，
+> 457,179,136 字节逻辑大小）、`artifacts/flash/*-p7-rootfs.img`（HiBurn 用）与
+> `artifacts/releases/*.tar.gz`；`check-rootfs-image.sh` 审计结果为 `storage_layout=p7-root-ext4`、
+> `result=PASS`。这只证明构建与镜像门禁通过，**仍不等于实机验收**。
 
 ---
 
@@ -566,13 +809,13 @@ HISTB_JOBS=4 ./build-flash-image.sh
 
 ### 10.2 只重编一部分
 
-**跳过 SDK，只重编移植层 13 个阶段**（前提：SDK 已经完整编译成功过一次）：
+**跳过 SDK，只重编移植层 15 个阶段**（前提：SDK 已经完整编译成功过一次）：
 
 ```bash
 HISTB_SKIP_SDK_BUILD=1 HISTB_JOBS=4 ./scripts/build-workspace.sh
 ```
 
-产物位置与完整编译相同，`artifacts/flash/` 中同样会生成 p9 镜像。
+产物位置与完整编译相同，`artifacts/flash/` 中同样会生成目标分区镜像（MV100：p9；MV200：p7）。
 
 **只重编模拟器核心和 TF 目录**（前提：完整编译成功过一次）：
 
@@ -583,15 +826,24 @@ HISTB_JOBS=4 ./emuelec/tools/histb/build-libretro-cores.sh
 ./emuelec/tools/histb/package-tf-card.sh
 ```
 
-这只更新 `artifacts/tf-card/`，不会更新 p9 镜像。
+这只更新 `artifacts/tf-card/`，不会更新 rootfs 分区镜像。
+
+**只重新生成 MV200 USB 启动盘**（前提：`hi_kernel.bin` 与 `rootfs_436M.ext4`
+已存在；保持与完整编译相同的 `HISTB_WORK_ROOT` / `HISTB_SDK_ROOT` 环境变量）：
+
+```bash
+HISTB_TARGET=mv200 ./emuelec/tools/histb/package-usb-boot.sh
+```
+
+USB 产物不会进入 rootfs 分区镜像，也不影响 TF 包。
 
 ### 10.3 清理
 
-| 目的 | 命令 | 说明 |
-|---|---|---|
-| 清掉移植层产物，重新编译 | `rm -rf build artifacts logs` | 保留下载缓存和 SDK 编译结果 |
-| 连 SDK 输出一起清掉 | `rm -rf build artifacts logs sdk/out` | 下次必须完整编译，不能用 `HISTB_SKIP_SDK_BUILD=1` |
-| 彻底重来 | 先 `mv cache ~/histb-cache-backup`，删除整个仓库目录，重新克隆，再 `mv ~/histb-cache-backup cache` | 移回的下载缓存会重新校验哈希，校验通过就不再下载 |
+| 目的                     | 命令                                                                                               | 说明                                              |
+| ------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 清掉移植层产物，重新编译 | `rm -rf build artifacts logs`                                                                      | 保留下载缓存和 SDK 编译结果                       |
+| 连 SDK 输出一起清掉      | `rm -rf build artifacts logs sdk/out`                                                              | 下次必须完整编译，不能用 `HISTB_SKIP_SDK_BUILD=1` |
+| 彻底重来                 | 先 `mv cache ~/histb-cache-backup`，删除整个仓库目录，重新克隆，再 `mv ~/histb-cache-backup cache` | 移回的下载缓存会重新校验哈希，校验通过就不再下载  |
 
 ---
 
@@ -599,30 +851,31 @@ HISTB_JOBS=4 ./emuelec/tools/histb/build-libretro-cores.sh
 
 在终端输出中搜索下表左列的关键字：
 
-| 报错关键字 | 原因 | 解决办法 |
-|---|---|---|
-| `this script is running outside Linux` | 在 PowerShell、CMD 或 Git Bash 里执行了脚本 | 打开 Ubuntu 终端执行，见 [3.3](#33-以后怎么打开-ubuntu-终端) |
-| `not Linux ext4` / `is not the isolated ext filesystem` / `Setup cannot continue: this folder is on ...` | 仓库放在 `/mnt/c`、`/mnt/d` 等 Windows 盘，或 WSL1 | `cd ~` 后重新克隆；确认是 WSL2 |
-| `the project path contains spaces` | 路径里有空格 | 移到没有空格的路径，如 `~/emuelec-for-hi3798mv100` |
-| `required tools are missing` / `Ubuntu packages are missing` | 缺依赖 | 复制提示里的 `sudo apt install ...` 执行 |
-| `only about N GiB is free` | 磁盘不够 | 清理空间；WSL 用户见 [3.5](#35可选c-盘空间不够) |
-| `/usr/bin/env: 'bash\r'` 或 `$'\r': command not found` | 文件被转换成了 Windows 换行符（在 Windows 上克隆或解压后复制进来） | 在 Ubuntu 里 `cd ~` 重新 `git clone` |
-| `./easy-build.sh: Permission denied` | 可执行权限丢失（同上原因） | 同上，在 Linux 里重新克隆或解压 |
-| `Failed to connect to github.com`、`Could not resolve host`、`RPC failed`、`early EOF`、`Operation too slow` | 网络不通或太慢 | 配置代理（[第 5 节](#5-网络与代理国内用户必看)），然后重新运行同一条命令，已完成的部分会保留 |
-| `download checksum mismatch` | 下载到的文件内容不对，常见于代理/网络返回了错误页面 | 检查代理后重新运行；文件未通过校验不会被保存 |
-| `refusing to overwrite cache file with wrong hash: .../cache/sources/xxx` | 缓存里有一个损坏的文件 | `rm cache/sources/xxx`（用提示里的实际文件名），再重新运行 |
-| `refusing to replace non-Git SDK directory` / `non-Git EmuELEC directory` | ZIP 方式下 `sdk/` 或 `emuelec/` 里有残缺内容 | 确认里面没有你自己的文件后，`rm -rf sdk`（或 `emuelec`）再重新运行 |
-| `fatal: reference is not a tree` / `SDK checkout mismatch` / `EmuELEC checkout mismatch` | 子模块不在固定提交上（ZIP 方式下上游分支已更新时也会出现） | Git 克隆方式：`git submodule update --init --depth 1 -- sdk emuelec`。ZIP 方式：`git -C sdk fetch --depth 1 origin <WORKSPACE.lock 中的提交号> && git -C sdk checkout --detach <提交号>`（EmuELEC 同理，把 `sdk` 换成 `emuelec`） |
-| `SDK board config mismatch` / `pinned SDK configuration checksum mismatch` | SDK 里的板级配置被改动 | `git -C sdk checkout -- configs/` 后重新运行 |
-| `SDK rootbox.mak is neither the pinned base nor the expected HiSTB patch state` | 手动改过 `sdk/rootbox.mak` | `git -C sdk checkout -- rootbox.mak` 后重新运行 |
-| `refusing to overwrite unmanaged EmuELEC tools/histb` | `emuelec/tools/histb/` 里有不是脚本放进去的文件 | 把该目录移到别处备份后重新运行 |
-| `HiSTB cross compiler not found` | SDK 子模块不完整 | `git -C sdk status` 检查；执行 `git submodule update --init --depth 1 -- sdk`，仍不行就重新克隆 |
-| 交叉编译器文件明明存在，执行时却提示 `No such file or directory` | 缺 32 位兼容库 | `sudo apt install -y libc6-i386 lib32z1` |
-| `Killed`、`internal compiler error: Killed`、`Killed signal terminated program cc1plus` | 内存不足 | 调小 `HISTB_JOBS`（[7.3](#73-并行数与内存)），WSL 用户可加大内存/交换空间（[3.4](#34可选调整内存和-cpu)） |
-| 用 `HISTB_SKIP_SDK_BUILD=1` 后在 `[3/13]`–`[5/13]` 找不到厂商头文件或库 | SDK 从未完整编译成功过 | 去掉 `HISTB_SKIP_SDK_BUILD=1`，完整编译一次 |
-| `expected one gated p9/rootfs image, found 2` | `artifacts/flash/` 里留着旧版本镜像 | 按 [9.3](#93-修改代码) 把旧的 `artifacts/flash` 移走后重新运行 |
-| `hard-float`、`Tag_ABI_VFP_args`、解释器不是 `/lib/ld-linux.so.3` | 编译选项被改成了不兼容的 ABI | 恢复 `port/env.sh` 中的 softfp 设置，不要自行覆盖 `CFLAGS` |
-| `mksquashfs` 崩溃 | 手动在 `sdk/` 里执行了 `make build` | 用本项目脚本编译，见 [9.3](#93-修改代码) 最后一条 |
+| 报错关键字                                                                                                           | 原因                                                                   | 解决办法                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `this script is running outside Linux`                                                                               | 在 PowerShell、CMD 或 Git Bash 里执行了脚本                            | 打开 Ubuntu 终端执行，见 [3.3](#33-以后怎么打开-ubuntu-终端)                                                                                                                                                                      |
+| `not Linux ext4` / `is not the isolated ext filesystem` / `Setup cannot continue: this folder is on ...`             | 仓库放在 `/mnt/c`、`/mnt/d` 等 Windows 盘，或 WSL1                     | `cd ~` 后重新克隆；确认是 WSL2                                                                                                                                                                                                    |
+| `the project path contains spaces`                                                                                   | 路径里有空格                                                           | 移到没有空格的路径，如 `~/emuelec-for-hi3798mv100`                                                                                                                                                                                |
+| `required tools are missing` / `Ubuntu packages are missing`                                                         | 缺依赖                                                                 | 复制提示里的 `sudo apt install ...` 执行                                                                                                                                                                                          |
+| `only about N GiB is free`                                                                                           | 磁盘不够                                                               | 清理空间；WSL 用户见 [3.5](#35可选c-盘空间不够)                                                                                                                                                                                   |
+| `/usr/bin/env: 'bash\r'` 或 `$'\r': command not found`                                                               | 文件被转换成了 Windows 换行符（在 Windows 上克隆或解压后复制进来）     | 在 Ubuntu 里 `cd ~` 重新 `git clone`                                                                                                                                                                                              |
+| `./easy-build.sh: Permission denied`                                                                                 | 可执行权限丢失（同上原因）                                             | 同上，在 Linux 里重新克隆或解压                                                                                                                                                                                                   |
+| `Failed to connect to github.com`、`Could not resolve host`、`RPC failed`、`early EOF`、`Operation too slow`         | 网络不通或太慢                                                         | 配置代理（[第 5 节](#5-网络与代理国内用户必看)），然后重新运行同一条命令，已完成的部分会保留                                                                                                                                      |
+| `download checksum mismatch`                                                                                         | 下载到的文件内容不对，常见于代理/网络返回了错误页面                    | 检查代理后重新运行；文件未通过校验不会被保存                                                                                                                                                                                      |
+| `refusing to overwrite cache file with wrong hash: .../cache/sources/xxx`                                            | 缓存里有一个损坏的文件                                                 | `rm cache/sources/xxx`（用提示里的实际文件名），再重新运行                                                                                                                                                                        |
+| `refusing to replace non-Git SDK directory` / `non-Git EmuELEC directory`                                            | ZIP 方式下 `sdk/` 或 `emuelec/` 里有残缺内容                           | 确认里面没有你自己的文件后，`rm -rf sdk`（或 `emuelec`）再重新运行                                                                                                                                                                |
+| `fatal: reference is not a tree` / `SDK checkout mismatch` / `EmuELEC checkout mismatch`                             | 子模块不在固定提交上（ZIP 方式下上游分支已更新时也会出现）             | Git 克隆方式：`git submodule update --init --depth 1 -- sdk emuelec`。ZIP 方式：`git -C sdk fetch --depth 1 origin <WORKSPACE.lock 中的提交号> && git -C sdk checkout --detach <提交号>`（EmuELEC 同理，把 `sdk` 换成 `emuelec`） |
+| `SDK board config mismatch` / `pinned SDK configuration checksum mismatch`                                           | SDK 里的板级配置被改动                                                 | `git -C sdk checkout -- configs/` 后重新运行                                                                                                                                                                                      |
+| `SDK rootbox.mak is neither the pinned base nor the expected HiSTB patch state`                                      | 手动改过 `sdk/rootbox.mak`                                             | `git -C sdk checkout -- rootbox.mak` 后重新运行                                                                                                                                                                                   |
+| `refusing to overwrite unmanaged EmuELEC tools/histb`                                                                | `emuelec/tools/histb/` 里有不是脚本放进去的文件                        | 把该目录移到别处备份后重新运行                                                                                                                                                                                                    |
+| `HiSTB cross compiler not found`                                                                                     | SDK 子模块不完整                                                       | `git -C sdk status` 检查；执行 `git submodule update --init --depth 1 -- sdk`，仍不行就重新克隆                                                                                                                                   |
+| 交叉编译器文件明明存在，执行时却提示 `No such file or directory`                                                     | 缺 32 位兼容库                                                         | `sudo apt install -y libc6-i386 lib32z1`                                                                                                                                                                                          |
+| `Killed`、`internal compiler error: Killed`、`Killed signal terminated program cc1plus`                              | 内存不足                                                               | 调小 `HISTB_JOBS`（[7.3](#73-并行数与内存)），WSL 用户可加大内存/交换空间（[3.4](#34可选调整内存和-cpu)）                                                                                                                         |
+| 用 `HISTB_SKIP_SDK_BUILD=1` 后在 `[4/15]`–`[6/15]` 找不到厂商头文件或库                                              | SDK 从未完整编译成功过                                                 | 去掉 `HISTB_SKIP_SDK_BUILD=1`，完整编译一次                                                                                                                                                                                       |
+| `expected one gated <分区>/rootfs image, found 2`                                                                    | `artifacts/flash/` 里留着旧版本镜像                                    | 按 [9.3](#93-修改代码) 把旧的 `artifacts/flash` 移走后重新运行                                                                                                                                                                    |
+| `hard-float`、`Tag_ABI_VFP_args`、解释器不是 `/lib/ld-linux.so.3`                                                    | 编译选项被改成了与目标不兼容的 ABI                                     | 恢复 `port/env.sh` 中该目标的 ABI 设置，不要自行覆盖 `CFLAGS`；MV200 应检查是否为 AArch64                                                                                                                                         |
+| `mksquashfs` 崩溃                                                                                                    | 手动在 `sdk/` 里执行了 `make build`                                    | 用本项目脚本编译，见 [9.3](#93-修改代码) 最后一条                                                                                                                                                                                 |
+| SSH 能登录，但 SFTP 报 `sh: /usr/libexec/sftp-server: not found`、`Connection closed`（MobaXterm/WinSCP 传不了文件） | rootfs 里缺少 dropbear 内置路径的 SFTP helper；MV100 镜像没有该 helper | MV200 重新编译即可：`port/check-sftp-server.sh` 校验固定 helper 的校验和与 ABI，`port/check-rootfs-image.sh` 再校验镜像内确实存在该文件                                                                                           |
 
 表里没有的错误：往上翻，找到第一个 `error`、`Error` 或 `failed`（而不是最后一行），
 那通常才是真正的原因。
@@ -645,6 +898,6 @@ tail -n 100 logs/histb-emuelec-build-all.log
 
 - 原生 Linux / 虚拟机 / WSL2 中的哪一种；
 - 执行的具体命令（包括 `HISTB_JOBS` 等变量）；
-- 停在哪个阶段（例如 `[7/13]`），以及报错前后约 50 行输出。
+- 停在哪个阶段（例如 `[7/15]`），以及报错前后约 50 行输出。
 
 贴日志前请检查，**不要** 贴出密码、私钥或自己的密码哈希。

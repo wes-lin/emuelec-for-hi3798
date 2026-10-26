@@ -98,6 +98,13 @@ export HOME=${HOME_ROOT}
 export XDG_CONFIG_HOME=${HOME_ROOT}/.config
 export PATH=${RUNTIME_ROOT}/bin:${PATH}
 export LD_LIBRARY_PATH=${RUNTIME_ROOT}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
+# The MV200 alsa-lib is built with a host prefix, so its compiled-in config
+# path does not exist on the target.  Point ALSA at the staged configuration,
+# otherwise SDL's alsa backend fails and EmulationStation logs "Audio target
+# 'alsa' not available".
+if [ -f "${RUNTIME_ROOT}/share/alsa/alsa.conf" ]; then
+    export ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${RUNTIME_ROOT}/share/alsa/alsa.conf}
+fi
 export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-mali}
 export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-alsa}
 export HISTB_LOG_ROOT=${STATE_ROOT}/logs

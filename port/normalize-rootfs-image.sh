@@ -16,10 +16,10 @@ for command_name in e2fsck dumpe2fs dd od cmp stat file sha256sum; do
   }
 done
 
-ROOTFS_LOGICAL_SIZE=7178551296
-ROOTFS_BLOCK_SIZE=4096
-ROOTFS_BLOCK_COUNT=1752576
-SPARSE_IMAGE="${HISTB_OUT_ROOT}/image/emmc_image/rootfs_6846M.ext4"
+ROOTFS_LOGICAL_SIZE="${HISTB_ROOTFS_LOGICAL_SIZE}"
+ROOTFS_BLOCK_SIZE="${HISTB_ROOTFS_BLOCK_SIZE}"
+ROOTFS_BLOCK_COUNT="${HISTB_ROOTFS_BLOCK_COUNT}"
+SPARSE_IMAGE="${HISTB_ROOTFS_IMAGE}"
 WORK_DIR="${HISTB_WORK_ROOT}/build/rootfs-normalize"
 RAW_IMAGE="${WORK_DIR}/rootfs.raw.ext4"
 CANDIDATE_IMAGE="${WORK_DIR}/rootfs.normalized.sparse.ext4"
@@ -65,7 +65,7 @@ case "${fsck_repair_rc}" in 0|1) ;; *)
 esac
 
 # e2fsck fixes old make_ext4fs inode-bitmap padding but stamps wall-clock
-# fields. The full 6846 MiB filesystem has backup superblocks, so normalize
+# fields. The complete rootfs filesystem has backup superblocks, so normalize
 # s_wtime (0x30) and s_lastcheck (0x40) in the primary and every backup.
 mapfile -t backup_superblocks < <(
   dumpe2fs "${RAW_IMAGE}" 2>/dev/null |

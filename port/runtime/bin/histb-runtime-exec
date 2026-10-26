@@ -31,26 +31,84 @@ case "${PROGRAM}" in
     *) echo "program is outside runtime root: ${PROGRAM}" >&2; exit 2 ;;
 esac
 
-LOADER=${RUNTIME_ROOT}/compat/lib/ld-linux.so.3
-if [ -x "${LOADER}" ]; then
-    for required in "${RUNTIME_ROOT}/compat/lib/libc.so.6" \
-        "${RUNTIME_ROOT}/compat/usr/lib/libMali.so"; do
-        if [ ! -e "${required}" ]; then
-            echo "incomplete compatibility runtime: ${required}" >&2
-            exit 1
+# Runtime ABI selection.  The MV100 runtime ships its own 32-bit compatibility
+# tree below compat/lib with ld-linux.so.3; the MV200 AArch64 rootfs instead
+# uses the vendor ld-linux-aarch64.so.1 and keeps libMali.so in /usr/lib64.
+# Select whichever loader actually exists instead of hard-coding one ABI so
+# the same launcher works on both targets.
+first_executable() {
+    for candidate in "$@"; do
+        if [ -x "${candidate}" ]; then
+            printf '%s\n' "${candidate}"
+            return 0
         fi
     done
+    return 1
+}
+
+first_existing() {
+    for candidate in "$@"; do
+        if [ -e "${candidate}" ]; then
+            printf '%s\n' "${candidate}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+require_any() {
+    runtime_label=$1
+    required_label=$2
+    shift 2
+    if ! first_existing "$@" >/dev/null; then
+        echo "incomplete ${runtime_label} runtime: ${required_label}" >&2
+        exit 1
+    fi
+}
+
+compat_loader=$(first_executable \
+    "${RUNTIME_ROOT}/compat/lib/ld-linux.so.3" \
+    "${RUNTIME_ROOT}/compat/lib/ld-linux-aarch64.so.1") || compat_loader=
+
+if [ -n "${compat_loader}" ]; then
+    require_any compatibility libc.so.6 \
+        "${RUNTIME_ROOT}/compat/lib/libc.so.6" \
+        "${RUNTIME_ROOT}/compat/lib64/libc.so.6"
+    require_any compatibility libMali.so \
+        "${RUNTIME_ROOT}/compat/usr/lib/libMali.so" \
+        "${RUNTIME_ROOT}/compat/usr/lib64/libMali.so"
     LIBRARY_PATH=${RUNTIME_ROOT}/lib:${RUNTIME_ROOT}/compat/usr/lib:${RUNTIME_ROOT}/compat/lib
+    if [ -d "${RUNTIME_ROOT}/compat/usr/lib64" ]; then
+        LIBRARY_PATH=${LIBRARY_PATH}:${RUNTIME_ROOT}/compat/usr/lib64
+    fi
+    if [ -d "${RUNTIME_ROOT}/compat/lib64" ]; then
+        LIBRARY_PATH=${LIBRARY_PATH}:${RUNTIME_ROOT}/compat/lib64
+    fi
     export ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${RUNTIME_ROOT}/compat/usr/share/alsa/alsa.conf}
-    exec "${LOADER}" --library-path "${LIBRARY_PATH}" "${PROGRAM}" "$@"
+    exec "${compat_loader}" --library-path "${LIBRARY_PATH}" "${PROGRAM}" "$@"
 fi
 
-LOADER=${HISTB_SYSTEM_LOADER:-/lib/ld-linux.so.3}
+if [ -n "${HISTB_SYSTEM_LOADER:-}" ]; then
+    LOADER=${HISTB_SYSTEM_LOADER}
+else
+    LOADER=$(first_executable \
+        /lib/ld-linux-aarch64.so.1 \
+        /lib64/ld-linux-aarch64.so.1 \
+        /lib/ld-linux.so.3 \
+        /lib/ld-linux-armhf.so.3) || LOADER=/lib/ld-linux.so.3
+fi
 SYSTEM_USR_LIB=${HISTB_SYSTEM_USR_LIB:-/usr/lib}
 SYSTEM_LIB=${HISTB_SYSTEM_LIB:-/lib}
+# MV200 is a 64-bit userland: its AArch64 libc and libMali live in /lib64 and
+# /usr/lib64, while /lib carries the 32-bit compatibility copies.  Search the
+# 64-bit directories first so a wrong-ELF-class libc can never be selected.
+SYSTEM_USR_LIB64=${HISTB_SYSTEM_USR_LIB64:-/usr/lib64}
+SYSTEM_LIB64=${HISTB_SYSTEM_LIB64:-/lib64}
 SYSTEM_ALSA_CONFIG=${HISTB_SYSTEM_ALSA_CONFIG:-/usr/share/alsa/alsa.conf}
 
-for absolute_path in "${LOADER}" "${SYSTEM_USR_LIB}" "${SYSTEM_LIB}"; do
+for absolute_path in \
+    "${LOADER}" "${SYSTEM_USR_LIB64}" "${SYSTEM_LIB64}" \
+    "${SYSTEM_USR_LIB}" "${SYSTEM_LIB}"; do
     case "${absolute_path}" in
         /*) ;;
         *) echo "system runtime path must be absolute: ${absolute_path}" >&2; exit 2 ;;
@@ -60,16 +118,33 @@ if [ ! -x "${LOADER}" ]; then
     echo "system dynamic loader is not executable: ${LOADER}" >&2
     exit 1
 fi
-for required in "${SYSTEM_LIB}/libc.so.6" \
-    "${SYSTEM_USR_LIB}/libMali.so"; do
-    if [ ! -e "${required}" ]; then
-        echo "incomplete system runtime: ${required}" >&2
-        exit 1
+
+SYSTEM_LIBRARY_PATH=${RUNTIME_ROOT}/lib
+SYSTEM_LIBC_CANDIDATES="${RUNTIME_ROOT}/lib/libc.so.6"
+SYSTEM_MALI_CANDIDATES="${RUNTIME_ROOT}/lib/libMali.so"
+for vendor_lib_dir in \
+    "${SYSTEM_USR_LIB64}" "${SYSTEM_LIB64}" "${SYSTEM_USR_LIB}" "${SYSTEM_LIB}"; do
+    [ -d "${vendor_lib_dir}" ] || continue
+    # Include only directories that identify themselves as target runtime
+    # locations, so an unrelated host multilib directory cannot shadow libc.
+    if [ -e "${vendor_lib_dir}/libc.so.6" ] || [ -e "${vendor_lib_dir}/libMali.so" ]; then
+        SYSTEM_LIBRARY_PATH=${SYSTEM_LIBRARY_PATH}:${vendor_lib_dir}
+        SYSTEM_LIBC_CANDIDATES="${SYSTEM_LIBC_CANDIDATES} ${vendor_lib_dir}/libc.so.6"
+        SYSTEM_MALI_CANDIDATES="${SYSTEM_MALI_CANDIDATES} ${vendor_lib_dir}/libMali.so"
     fi
 done
 
-LIBRARY_PATH=${RUNTIME_ROOT}/lib:${SYSTEM_USR_LIB}:${SYSTEM_LIB}
+# shellcheck disable=SC2086
+require_any system libc.so.6 ${SYSTEM_LIBC_CANDIDATES}
+# shellcheck disable=SC2086
+require_any system libMali.so ${SYSTEM_MALI_CANDIDATES}
+
+LIBRARY_PATH=${SYSTEM_LIBRARY_PATH}
 if [ -r "${SYSTEM_ALSA_CONFIG}" ]; then
     export ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${SYSTEM_ALSA_CONFIG}}
+elif [ -r "${RUNTIME_ROOT}/share/alsa/alsa.conf" ]; then
+    # MV200 builds alsa-lib itself; the matching configuration is staged next
+    # to the runtime because the vendor rootfs ships no /usr/share/alsa.
+    export ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${RUNTIME_ROOT}/share/alsa/alsa.conf}
 fi
 exec "${LOADER}" --library-path "${LIBRARY_PATH}" "${PROGRAM}" "$@"

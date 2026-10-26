@@ -19,8 +19,13 @@ keys, and do not publish device-unique data. Review the SDK's own terms before
 redistributing it or any vendor binaries.
 
 The supported workflow changes only two SDK worktree files: `cfg.mak` is
-regenerated from the pinned board config with a 6846 MiB rootfs, and
-`rootbox.mak` receives `port/patches/SDK-rootbox-HiSTB.patch` to compose the
-EmuELEC overlay. Bootstrap verifies the exact SDK commit and config SHA-256
-first. Build scripts create ordinary files only and never access or flash a
-device.
+regenerated from the pinned board config with the target-specific rootfs size
+(MV100: p9 / 6846 MiB, MV200: p7 / 436 MiB), and `rootbox.mak` receives a
+target-owned patch to compose the EmuELEC overlay
+(MV100: `port/patches/SDK-rootbox-HiSTB.patch` for the SPC050 tree,
+MV200: `port/sdk-configs/hi3798mv200/SDK-rootbox-HiSTB.patch` for the
+SPC060-2 tree, whose `rootbox.mak` has an extra `CFG_HI_ROOTFS_STRIP` block).
+Bootstrap verifies the exact SDK commit and config SHA-256 first, and the
+integration step verifies every installed config and patch SHA-256 before
+touching the SDK tree. Build scripts create ordinary files only and never
+access or flash a device.

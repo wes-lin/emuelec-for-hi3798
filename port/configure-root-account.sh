@@ -57,9 +57,9 @@ trap - EXIT
 
 if [[ "${account_mode}" = public-development-default ]]; then
   mkdir -p "${HISTB_TARGET_ROOT}/etc"
-  cat >"${HISTB_TARGET_ROOT}/etc/motd" <<'EOF'
-Hi3798MV100 EmuELEC player build
-Default development login is enabled. Run `passwd` after the first SSH login.
+  cat >"${HISTB_TARGET_ROOT}/etc/motd" <<EOF
+${HISTB_TARGET_ID} EmuELEC player build
+Default development login is enabled. Run \`passwd\` after the first SSH login.
 EOF
 fi
 

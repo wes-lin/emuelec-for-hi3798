@@ -14,6 +14,7 @@ bash -n \
   "${HISTB_DIR}/prepare-sdk-integration.sh" \
   "${HISTB_DIR}/normalize-rootfs-image.sh" \
   "${HISTB_DIR}/check-rootfs-image.sh" \
+  "${HISTB_DIR}/check-sftp-server.sh" \
   "${HISTB_DIR}/package-release.sh"
 sh -n \
   "${OVERLAY}/usr/bin/histb-storage-guard" \
@@ -32,28 +33,72 @@ sh -n \
   "${HISTB_DIR}/runtime/bin/emuelec-utils" \
   "${HISTB_DIR}/target/install-release.sh"
 
-grep -Fq "CFG_HI_EMMC_ROOTFS_SIZE=6846" \
+# Both target profiles must stay data-driven: the scripts read the rootfs
+# size, device and partition from env.sh instead of hard-coding MV100 values.
+PROFILE="${HISTB_DIR}/env.sh"
+grep -Fq 'HISTB_ROOTFS_PART=p9' "${PROFILE}"
+grep -Fq 'HISTB_ROOTFS_DEVICE=mmcblk0p9' "${PROFILE}"
+grep -Fq 'HISTB_DATA_DEVICE=mmcblk0p13' "${PROFILE}"
+grep -Fq 'HISTB_ROOTFS_PART=p7' "${PROFILE}"
+grep -Fq 'HISTB_ROOTFS_DEVICE=mmcblk0p7' "${PROFILE}"
+grep -Fq 'HISTB_DATA_DEVICE=none' "${PROFILE}"
+grep -Fq 'rootfs_${HISTB_ROOTFS_SIZE_MIB}M.ext4' "${PROFILE}"
+grep -Fq 'CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}' \
   "${HISTB_DIR}/prepare-sdk-integration.sh"
-grep -Fq 'ROOTFS_LOGICAL_SIZE=7178551296' \
+
+# The offline assembler must keep both verified partition tables available, so
+# an MV200 user-area file can never be built from the MV100 nine-partition map.
+ASSEMBLER="${HISTB_DIR}/scripts/assemble_user_area.py"
+grep -Fq '"mv100": {' "${ASSEMBLER}"
+grep -Fq '"mv200": {' "${ASSEMBLER}"
+grep -Fq '("p9", 610, 6846)' "${ASSEMBLER}"
+grep -Fq '("p7", 46, 436)' "${ASSEMBLER}"
+grep -Fq '"total_mib": 7456' "${ASSEMBLER}"
+grep -Fq '"total_mib": 482' "${ASSEMBLER}"
+grep -Fq 'default="mv100"' "${ASSEMBLER}"
+grep -Fq 'ROOTFS_LOGICAL_SIZE="${HISTB_ROOTFS_LOGICAL_SIZE}"' \
   "${HISTB_DIR}/normalize-rootfs-image.sh"
-grep -Fq 'rootfs_6846M.ext4' "${HISTB_DIR}/normalize-rootfs-image.sh"
-grep -Fq 'rootfs_6846M.ext4' "${HISTB_DIR}/check-rootfs-image.sh"
-grep -Fq 'rootfs_6846M.ext4' "${HISTB_DIR}/package-release.sh"
-grep -Fq -- "-path 'tools/histb/.git' -prune" "${HISTB_DIR}/package-release.sh"
+grep -Fq -- "-path './.git' -prune" "${HISTB_DIR}/package-release.sh"
+grep -Fq 'cd "${HISTB_EMUELEC_TOOL_ROOT}"' "${HISTB_DIR}/package-release.sh"
+! grep -R -Fq 'rootfs_6846M.ext4' \
+  "${HISTB_DIR}/normalize-rootfs-image.sh" \
+  "${HISTB_DIR}/check-rootfs-image.sh" \
+  "${HISTB_DIR}/package-release.sh"
 ! grep -R -Fq 'rootfs_128M.ext4' \
   "${HISTB_DIR}/normalize-rootfs-image.sh" \
   "${HISTB_DIR}/check-rootfs-image.sh" \
   "${HISTB_DIR}/package-release.sh"
 
+# The checked-in overlay keeps the default MV100 marker; per-target staging
+# replaces it before the SDK composes rootbox.
 grep -qx 'histb-emuelec-p9-root-storage-v1' \
   "${OVERLAY}/etc/histb-emuelec-p9-root-storage-v1"
+grep -Fq 'rm -f "${ROOTFS_OVERLAY_STAGE}/etc/histb-emuelec-"*"-root-storage-v1"' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
+grep -Fq 'data_device=${HISTB_DATA_DEVICE}' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
+# Kernel module policy: MV100 keeps the SDK /kmod tree out, MV200 must load it.
+grep -Fq 'HISTB_KMOD_LOAD=${HISTB_KMOD_LOAD}' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
+grep -Fq 'HISTB_KMOD_EXPECTED_KERNEL=${HISTB_KMOD_EXPECTED_KERNEL}' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
+grep -Fq 'module_vermagic' "${OVERLAY}/etc/init.d/S90modules"
+grep -Fq '${KMOD_DIR}/load' "${OVERLAY}/etc/init.d/S90modules"
+# The generated policy file uses HISTB_* keys; the init script must consume
+# exactly those names or MV200 would silently keep the modules unloaded.
+grep -Fq 'HISTB_KMOD_LOAD' "${OVERLAY}/etc/init.d/S90modules"
+grep -Fq 'HISTB_KMOD_EXPECTED_KERNEL' "${OVERLAY}/etc/init.d/S90modules"
+# busybox 1.26 tr cannot complement [:print:], so vermagic must be read with
+# grep -a first; the byte-split path stays as a fallback only.
+grep -Fq "grep -a -o -m1 'vermagic=" "${OVERLAY}/etc/init.d/S90modules"
 grep -qx 'histb-emuelec-storage-v1' \
   "${OVERLAY}/storage/.histb-emuelec-storage-v1"
 [[ -f "${OVERLAY}/storage/ee/enable-autostart" ]]
 [[ ! -e "${OVERLAY}/storage/ee/disable-autostart" ]]
 [[ ! -e "${OVERLAY}/storage/roms/nes/HiSTB AV Input Test.nes" ]]
-grep -Fq "DEVNAME=mmcblk0p9" "${OVERLAY}/usr/bin/histb-storage-guard"
-grep -Fq "/dev/mmcblk0p13" "${OVERLAY}/usr/bin/histb-storage-guard"
+grep -Fq 'DEVNAME=${root_device}' "${OVERLAY}/usr/bin/histb-storage-guard"
+grep -Fq 'data_device}' "${OVERLAY}/usr/bin/histb-storage-guard"
+grep -Fq '!= none' "${OVERLAY}/usr/bin/histb-storage-guard"
 grep -Fq 'refusing a separate /storage mount' \
   "${OVERLAY}/usr/bin/histb-storage-guard"
 grep -Fq 'device/type' "${OVERLAY}/usr/bin/histb-tf-storage"
@@ -74,6 +119,11 @@ grep -Fq 'preserving user-modified EmulationStation systems configuration' \
   "${HISTB_DIR}/runtime/bin/histb-sync-es-systems"
 for launcher in run-emulationstation.sh run-retroarch.sh; do
   grep -Fq '/usr/bin/histb-storage-guard --require-marker' \
+    "${HISTB_DIR}/runtime/bin/${launcher}"
+  # MV200 alsa-lib is built with a host prefix: without this export SDL cannot
+  # find alsa.conf and EmulationStation reports "Audio target 'alsa' not
+  # available" even though /dev/snd exists.
+  grep -Fq 'ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${RUNTIME_ROOT}/share/alsa/alsa.conf}' \
     "${HISTB_DIR}/runtime/bin/${launcher}"
 done
 for state_tool in \
@@ -138,4 +188,78 @@ grep -Fq 'HISTB_ROOT_AUTHORIZED_KEYS_FILE' \
 grep -Fq 'openssl passwd -6 -salt histbemuelec emuelec' \
   "${HISTB_DIR}/configure-root-account.sh"
 
+# ---------------------------------------------------------------------------
+# S90modules behaviour.  Static greps above cannot catch the two regressions
+# that reached the device: the script must consume the generated HISTB_* keys,
+# and it must extract vermagic from a NUL-terminated .ko using busybox tools.
+# busybox 1.26 tr cannot complement [:print:], which previously made every real
+# module look like it had no vermagic, so this runs under busybox applets only.
+if command -v busybox >/dev/null 2>&1; then
+  kmod_sandbox="$(mktemp -d)"
+  kmod_shell="$(command -v bash)"
+  mkdir -p "${kmod_sandbox}/bin" "${kmod_sandbox}/kmod"
+  # Only the tools S90modules uses are redirected to busybox.  The interpreter
+  # stays bash: busybox ash resolves applets before PATH, which would bypass the
+  # fake uname below and hide the vermagic mismatch.
+  for applet in sh grep tr sleep cat tail printf; do
+    ln -sf "$(command -v busybox)" "${kmod_sandbox}/bin/${applet}"
+  done
+  cat >"${kmod_sandbox}/bin/uname" <<'EOF'
+#!/bin/sh
+echo 9.9.9_test
+EOF
+  chmod 755 "${kmod_sandbox}/bin/uname"
+
+  cat >"${kmod_sandbox}/kmod/load" <<'EOF'
+#!/bin/sh
+: >"${KMOD_LOAD_MARKER:?}"
+EOF
+  chmod 755 "${kmod_sandbox}/kmod/load"
+  printf 'PK\000\000\000vermagic=9.9.9_test SMP mod_unload aarch64\000tail' \
+    >"${kmod_sandbox}/kmod/hi_fb.ko"
+  cp "${kmod_sandbox}/kmod/hi_fb.ko" "${kmod_sandbox}/kmod/mali.ko"
+
+  printf 'HISTB_KMOD_LOAD=1\nHISTB_KMOD_EXPECTED_KERNEL=9.9.9_test\n' \
+    >"${kmod_sandbox}/mv200.conf"
+  PATH="${kmod_sandbox}/bin" \
+    HISTB_KMOD_CONFIG="${kmod_sandbox}/mv200.conf" \
+    HISTB_KMOD_DIR="${kmod_sandbox}/kmod" \
+    HISTB_KMOD_LOG="${kmod_sandbox}/kmod.log" \
+    KMOD_LOAD_MARKER="${kmod_sandbox}/loaded" \
+    "${kmod_shell}" "${OVERLAY}/etc/init.d/S90modules" \
+    >"${kmod_sandbox}/mv200.out" 2>&1 || true
+  grep -Fq 'loading kernel modules from' "${kmod_sandbox}/mv200.out"
+  [[ -f "${kmod_sandbox}/loaded" ]]
+
+  # A module built by another kernel release must never be inserted.
+  printf 'PK\000\000\000vermagic=1.2.3_other SMP mod_unload aarch64\000tail' \
+    >"${kmod_sandbox}/kmod/hi_fb.ko"
+  rm -f "${kmod_sandbox}/loaded"
+  PATH="${kmod_sandbox}/bin" \
+    HISTB_KMOD_CONFIG="${kmod_sandbox}/mv200.conf" \
+    HISTB_KMOD_DIR="${kmod_sandbox}/kmod" \
+    HISTB_KMOD_LOG="${kmod_sandbox}/kmod.log" \
+    KMOD_LOAD_MARKER="${kmod_sandbox}/loaded" \
+    "${kmod_shell}" "${OVERLAY}/etc/init.d/S90modules" \
+    >"${kmod_sandbox}/refuse.out" 2>&1 || true
+  grep -Fq 'refusing hi_fb.ko' "${kmod_sandbox}/refuse.out"
+  [[ ! -e "${kmod_sandbox}/loaded" ]]
+
+  # MV100 policy: the SDK tree belongs to another kernel, keep it unloaded.
+  printf 'HISTB_KMOD_LOAD=0\nHISTB_KMOD_EXPECTED_KERNEL=9.9.9_test\n' \
+    >"${kmod_sandbox}/mv100.conf"
+  PATH="${kmod_sandbox}/bin" \
+    HISTB_KMOD_CONFIG="${kmod_sandbox}/mv100.conf" \
+    HISTB_KMOD_DIR="${kmod_sandbox}/kmod" \
+    HISTB_KMOD_LOG="${kmod_sandbox}/kmod.log" \
+    KMOD_LOAD_MARKER="${kmod_sandbox}/loaded" \
+    "${kmod_shell}" "${OVERLAY}/etc/init.d/S90modules" \
+    >"${kmod_sandbox}/mv100.out" 2>&1 || true
+  grep -Fq 'stay unloaded' "${kmod_sandbox}/mv100.out"
+  [[ ! -e "${kmod_sandbox}/loaded" ]]
+
+  rm -rf "${kmod_sandbox}"
+fi
+
 printf '%s\n' 'PASS: storage guard, default autostart, player-default network/SSH, and controller compatibility recipe'
+printf '%s\n' 'PASS: S90modules consumes HISTB_* policy keys and parses vermagic with busybox tools'

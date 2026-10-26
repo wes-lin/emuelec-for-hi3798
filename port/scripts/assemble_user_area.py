@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Assemble an offline EC6108V9C p1-p9 user-area image.
+"""Assemble an offline target user-area image (MV100 nine-partition or MV200
+seven-partition layout).
 
 Inputs must already be raw, expanded partition images with the exact audited
 logical sizes. This tool never opens a block device and never flashes hardware.
@@ -15,19 +16,43 @@ from pathlib import Path
 
 
 MIB = 1024 * 1024
-PARTITIONS = (
-    ("p1", 0, 1),
-    ("p2", 1, 1),
-    ("p3", 2, 4),
-    ("p4", 6, 4),
-    ("p5", 10, 4),
-    ("p6", 14, 20),
-    ("p7", 34, 64),
-    ("p8", 98, 512),
-    ("p9", 610, 6846),
-)
-TOTAL_BYTES = 7456 * MIB
 CHUNK_BYTES = 8 * MIB
+
+# Each profile mirrors the verified partition table of its own target.  The
+# MV100 recipe keeps the historical EC6108V9C nine-partition layout; the MV200
+# recipe follows HiSTBLinuxV100R005C00SPC060-2
+# (configs/hi3798mv200/prebuilts/emmc_partitions.xml), whose trailing
+# "-（others)" area is not a partition image and is therefore not an input.
+LAYOUTS = {
+    "mv100": {
+        "description": "EC6108V9C/Hi3798MV100 audited p1-p9 user area",
+        "partitions": (
+            ("p1", 0, 1),
+            ("p2", 1, 1),
+            ("p3", 2, 4),
+            ("p4", 6, 4),
+            ("p5", 10, 4),
+            ("p6", 14, 20),
+            ("p7", 34, 64),
+            ("p8", 98, 512),
+            ("p9", 610, 6846),
+        ),
+        "total_mib": 7456,
+    },
+    "mv200": {
+        "description": "Hi3798MV200/Hi3798MV2DMO audited p1-p7 user area",
+        "partitions": (
+            ("p1", 0, 1),
+            ("p2", 1, 1),
+            ("p3", 2, 4),
+            ("p4", 6, 4),
+            ("p5", 10, 4),
+            ("p6", 14, 32),
+            ("p7", 46, 436),
+        ),
+        "total_mib": 482,
+    },
+}
 
 
 def sha256_file(path: Path) -> str:
@@ -56,17 +81,48 @@ def copy_exact(source: Path, destination, expected_bytes: int) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="assemble a raw p1-p9 user-area file; no device writes"
+        description="assemble a raw target user-area file; no device writes"
     )
-    for name, _, _ in PARTITIONS:
-        parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument(
+        "--target",
+        choices=sorted(LAYOUTS),
+        default="mv100",
+        help="partition layout to assemble (default: mv100)",
+    )
+    for name, _, _ in LAYOUTS["mv100"]["partitions"]:
+        parser.add_argument(f"--{name}", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--manifest",
         type=Path,
         help="JSON result path (default: OUTPUT.manifest.json)",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--total-mib",
+        type=int,
+        help="output size in MiB (default: end of the selected target layout)",
+    )
+    args = parser.parse_args()
+
+    layout = LAYOUTS[args.target]
+    missing = [
+        name for name, _, _ in layout["partitions"] if getattr(args, name) is None
+    ]
+    if missing:
+        parser.error(
+            f"--target {args.target} requires: "
+            + " ".join(f"--{name}" for name in missing)
+        )
+    layout_end = max(offset + size for _, offset, size in layout["partitions"])
+    total_mib = layout["total_mib"] if args.total_mib is None else args.total_mib
+    if total_mib < layout_end:
+        parser.error(
+            f"--total-mib {total_mib} is smaller than the {args.target} "
+            f"layout end ({layout_end} MiB)"
+        )
+    args.layout = layout
+    args.total_mib = total_mib
+    return args
 
 
 def main() -> int:
@@ -77,7 +133,9 @@ def main() -> int:
         raise RuntimeError("refusing to overwrite output or manifest")
 
     inputs = {}
-    for name, offset_mib, size_mib in PARTITIONS:
+    partitions = args.layout["partitions"]
+    total_bytes = args.total_mib * MIB
+    for name, offset_mib, size_mib in partitions:
         path = getattr(args, name).resolve()
         expected = size_mib * MIB
         actual = path.stat().st_size
@@ -91,8 +149,8 @@ def main() -> int:
     records = []
     try:
         with output.open("xb") as destination:
-            destination.truncate(TOTAL_BYTES)
-            for name, _, _ in PARTITIONS:
+            destination.truncate(total_bytes)
+            for name, _, _ in partitions:
                 path, offset, size = inputs[name]
                 destination.seek(offset)
                 digest = copy_exact(path, destination, size)
@@ -109,10 +167,12 @@ def main() -> int:
             os.fsync(destination.fileno())
 
         result = {
-            "schema_version": 1,
-            "target": "EC6108V9C/Hi3798MV100 audited p1-p9 user area",
+            "schema_version": 2,
+            "target": args.target,
+            "layout": args.layout["description"],
             "output": str(output),
             "output_bytes": output.stat().st_size,
+            "output_mib": args.total_mib,
             "output_sha256": sha256_file(output),
             "partition_table_included": False,
             "boot0_boot1_rpmb_included": False,

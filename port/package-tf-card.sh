@@ -59,9 +59,9 @@ install -m 0644 "${OVERLAY}/share/licenses/SDL_GameControllerDB/LICENSE" \
   sha256sum gamecontrollerdb.txt > gamecontrollerdb.sha256
 )
 
-cat >"${CARD_ROOT}/TF-PACKAGE-INFO.txt" <<'EOF'
-target=EC6108V9C / Hi3798MV100
-abi=ARMv7 EABI5 softfp, Cortex-A7, VFPv3-D16
+cat >"${CARD_ROOT}/TF-PACKAGE-INFO.txt" <<EOF
+target=${HISTB_TARGET_ID}
+abi=${HISTB_ABI_DESCRIPTION}
 core_count=10
 snes_core=snes9x2010
 contains_bios=0
@@ -69,12 +69,13 @@ contains_roms=0
 controller_database=SDL_GameControllerDB af76f5b56a180aabf3553a8b2b1c0bb7022a3274
 copy_scope=copy this EmuELEC directory to the TF card root, then add your licensed BIOS and ROM files
 EOF
-cat >"${PACKAGE_ROOT}/README.txt" <<'EOF'
+cat >"${PACKAGE_ROOT}/README.txt" <<EOF
 Copy the EmuELEC directory to the root of a TF card.
-This package contains ten Hi3798MV100 ARMv7 softfp cores, checksums,
-controller mappings, and redistributable license files. It intentionally
-contains no BIOS or ROM. Add your own licensed files under EmuELEC/bios and
-EmuELEC/roms; see the repository README and docs/TF-CARD.md for exact paths.
+This package contains ten ${HISTB_TARGET_ID} (${HISTB_ABI_DESCRIPTION}) cores,
+checksums, controller mappings, and redistributable license files. It
+intentionally contains no BIOS or ROM. Add your own licensed files under
+EmuELEC/bios and EmuELEC/roms; see the repository README and docs/TF-CARD.md
+for exact paths.
 EOF
 
 if find "${PACKAGE_ROOT}" -type d \( -iname bios -o -iname roms \) -print -quit | grep -q .; then

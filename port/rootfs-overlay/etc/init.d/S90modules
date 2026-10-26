@@ -1,17 +1,112 @@
 #!/bin/sh
 
-# The board boot partition provides the selected fixed kernel.
-# Its display, Mali, HDMI, audio, USB, and network drivers are built in.  The
-# SDK /kmod tree is built for 4.4.35_s40 and must never be inserted into it.
-EXPECTED_KERNEL=4.4.35_ecoo_81082668
+# The same rootfs overlay serves two different boot chains, so the kernel
+# module policy is generated into the image by prepare-sdk-integration.sh:
+#
+#   mv100  The board boot partition supplies an Ecoo Android kernel
+#          (4.4.35_ecoo_81082668) whose display, Mali, HDMI, audio, USB and
+#          network drivers are built in.  The SDK /kmod tree belongs to another
+#          kernel and must never be inserted.
+#   mv200  The HiSTB kernel (4.4.35_hi3798mv2x) builds hi_fb, mali, hdmi and
+#          friends as loadable modules.  Without them there is no /dev/fb0 and
+#          no /dev/mali, so histb-emuelec-supervisor exits and the boot logo
+#          stays on screen forever.
+KMOD_CONFIG=${HISTB_KMOD_CONFIG:-/etc/default/histb-kmod}
+KMOD_DIR=${HISTB_KMOD_DIR:-/kmod}
+KMOD_LOAD=0
+KMOD_EXPECTED_KERNEL=
+if [ -r "${KMOD_CONFIG}" ]; then
+    . "${KMOD_CONFIG}"
+    # The image ships HISTB_* keys (see prepare-sdk-integration.sh); keep the
+    # short local names this script uses in sync with them.
+    KMOD_LOAD=${HISTB_KMOD_LOAD:-${KMOD_LOAD}}
+    KMOD_EXPECTED_KERNEL=${HISTB_KMOD_EXPECTED_KERNEL:-${KMOD_EXPECTED_KERNEL}}
+    HISTB_KMOD_EXPECTED_KERNEL=${KMOD_EXPECTED_KERNEL}
+fi
+KMOD_LOG=${HISTB_KMOD_LOG:-/tmp/histb-kmod.log}
 RUNNING_KERNEL=$(uname -r 2>/dev/null || echo unknown)
 
-if [ -f /kmod/load ]; then
-    if [ "${RUNNING_KERNEL}" = "${EXPECTED_KERNEL}" ]; then
-        echo "HiSTB: skipping incompatible SDK modules on ${RUNNING_KERNEL}"
-    else
-        echo "HiSTB: refusing unverified SDK module load on ${RUNNING_KERNEL}" >&2
+log_message()
+{
+    echo "$*"
+    if [ -w /dev/ttyS000 ]; then
+        echo "$*" >/dev/ttyS000 2>/dev/null || true
     fi
+}
+
+# A .ko stores "vermagic=<release> SMP ..." as a NUL terminated string.
+# Insertion must be refused for a kernel that did not produce these binaries.
+# busybox tr (1.26) mis-handles the complemented [:print:] class and yields
+# nothing, which used to look like "no vermagic" on every real module, so the
+# greppable match is tried first and the byte split is only a fallback.
+module_vermagic()
+{
+    magic=$(grep -a -o -m1 'vermagic=[^ ]*' "$1" 2>/dev/null) || magic=
+    if [ -n "${magic}" ]; then
+        printf '%s\n' "${magic}"
+        return 0
+    fi
+    tr -c '[:print:]' '\n' <"$1" 2>/dev/null | grep -m1 '^vermagic=' || true
+}
+
+vermagic_matches()
+{
+    module=$1
+    actual=$(module_vermagic "${KMOD_DIR}/${module}")
+    # The stored string is "vermagic=<release> <flags...>"; only the release
+    # has to equal the running kernel, flags differ between module types.
+    actual_release=${actual#vermagic=}
+    actual_release=${actual_release%% *}
+    if [ "${actual_release}" = "${RUNNING_KERNEL}" ]; then
+        return 0
+    fi
+    log_message "HiSTB: refusing ${module}: '${actual:-no vermagic}' does not match ${RUNNING_KERNEL}"
+    return 1
+}
+
+load_sdk_modules()
+{
+    [ -x "${KMOD_DIR}/load" ] || {
+        log_message "HiSTB: ${KMOD_DIR}/load is missing; display modules cannot be loaded"
+        return 1
+    }
+    for module in hi_fb.ko mali.ko; do
+        [ -f "${KMOD_DIR}/${module}" ] || {
+            log_message "HiSTB: ${KMOD_DIR}/${module} is missing; display modules cannot be loaded"
+            return 1
+        }
+        vermagic_matches "${module}" || return 1
+    done
+    log_message "HiSTB: loading kernel modules from ${KMOD_DIR} on ${RUNNING_KERNEL}"
+    # /kmod/load is a plain list of insmod commands without a shebang.
+    ( cd "${KMOD_DIR}" && sh ./load ) >"${KMOD_LOG}" 2>&1
+    attempt=0
+    while [ "${attempt}" -lt 10 ]; do
+        if [ -c /dev/fb0 ] && [ -c /dev/mali ]; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    if [ -c /dev/fb0 ] && [ -c /dev/mali ]; then
+        log_message "HiSTB: display devices ready (/dev/fb0, /dev/mali)"
+        return 0
+    fi
+    log_message "HiSTB: modules did not create /dev/fb0 and /dev/mali; see ${KMOD_LOG}"
+    tail -n 20 "${KMOD_LOG}" 2>/dev/null || true
+    return 1
+}
+
+if [ "${KMOD_LOAD}" = 1 ]; then
+    if [ "${RUNNING_KERNEL}" = "${KMOD_EXPECTED_KERNEL}" ]; then
+        load_sdk_modules || true
+    else
+        log_message "HiSTB: refusing ${KMOD_DIR} modules: running ${RUNNING_KERNEL}, image expects ${KMOD_EXPECTED_KERNEL:-unknown}"
+    fi
+elif [ -f "${KMOD_DIR}/load" ]; then
+    # Historical MV100 behaviour: the board kernel carries its own drivers and
+    # the SDK module tree belongs to a different kernel release.
+    log_message "HiSTB: SDK modules stay unloaded on ${RUNNING_KERNEL} (target policy)"
 fi
 
 TELNETD=$(type -p telnetd 2>/dev/null || true)

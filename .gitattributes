@@ -5,4 +5,5 @@
 *.cfg text eol=lf
 *.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
 *.so binary
+port/rootfs-overlay/usr/libexec/sftp-server binary
 tf-card/EmuELEC/licenses/** -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

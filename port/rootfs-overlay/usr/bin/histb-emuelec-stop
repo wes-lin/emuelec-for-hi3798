@@ -21,7 +21,8 @@ if [ -f "${PID_FILE}" ]; then
     fi
 fi
 
-# The ARM programs are launched through /lib/ld-linux.so.3, so their process
+# Programs are launched through the target dynamic loader (MV100:
+# /lib/ld-linux.so.3, MV200: /lib/ld-linux-aarch64.so.1), so their process
 # name is the loader rather than retroarch/emulationstation.  Match exact argv
 # entries from only the built-in runtime or a validated A/B release path.  This
 # catches an orphaned game even when the supervisor PID file is already gone.

@@ -37,18 +37,25 @@ patch -d "${SOURCE_DIR}" -p1 --forward --batch \
 
 cd "${SOURCE_DIR}"
 
-export CFLAGS="${HISTB_ARCH_FLAGS} -O2 --sysroot=${HISTB_SYSROOT} -I${HISTB_VENDOR_INCLUDE} -I${SDL_PREFIX}/include/SDL2 -DEGL_API_FBDEV=1 -DEGL_API_UTGARD=1"
+export CFLAGS="${HISTB_ARCH_FLAGS} -O2 --sysroot=${HISTB_SYSROOT} -I${HISTB_VENDOR_INCLUDE} -I${HISTB_ALSA_INCLUDE} -I${SDL_PREFIX}/include/SDL2 -DEGL_API_FBDEV=1 -DEGL_API_UTGARD=1"
 export CXXFLAGS="${CFLAGS}"
-export LDFLAGS="--sysroot=${HISTB_SYSROOT} -L${SDL_PREFIX}/lib -L${HISTB_VENDOR_LIB} -Wl,-rpath-link,${SDL_PREFIX}/lib -Wl,-rpath-link,${HISTB_VENDOR_LIB}"
+export LDFLAGS="--sysroot=${HISTB_SYSROOT} -L${SDL_PREFIX}/lib -L$(dirname "${HISTB_ALSA_LIBRARY}") -L${HISTB_VENDOR_LIB} -Wl,-rpath-link,${SDL_PREFIX}/lib -Wl,-rpath-link,${HISTB_VENDOR_LIB}"
+
+RETROARCH_ABI_ARGS=()
+if [[ "${HISTB_TARGET}" = mv100 ]]; then
+  # ARMv7 softfp only.  AArch64 has a single LP64 calling convention and the
+  # configure option is meaningless there.
+  RETROARCH_ABI_ARGS+=(--enable-floatsoftfp)
+fi
 
 ./configure \
-  --host=arm-histbv310-linux \
+  --host="${HISTB_HOST_TRIPLET}" \
   --prefix=/opt/emuelec \
   --sysconfdir=/opt/emuelec/etc \
   --enable-threads \
   --enable-thread_storage \
   --disable-neon \
-  --enable-floatsoftfp \
+  "${RETROARCH_ABI_ARGS[@]}" \
   --enable-dynamic \
   --enable-alsa \
   --disable-oss \

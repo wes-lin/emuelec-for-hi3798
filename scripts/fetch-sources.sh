@@ -4,8 +4,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-SOURCE_CACHE="${WORKSPACE_ROOT}/cache/sources"
-HOST_TOOLS="${WORKSPACE_ROOT}/host-tools"
+WORK_ROOT="${HISTB_WORK_ROOT:-${WORKSPACE_ROOT}}"
+SOURCE_CACHE="${WORK_ROOT}/cache/sources"
+HOST_TOOLS="${WORK_ROOT}/host-tools"
 LOCK_FILE="${WORKSPACE_ROOT}/SOURCES.lock"
 
 for tool in curl git sha256sum tar; do

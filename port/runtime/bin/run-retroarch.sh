@@ -108,6 +108,11 @@ export HISTB_STORAGE_ROOT=${STORAGE_ROOT}
 export HOME=${HOME_ROOT}
 export XDG_CONFIG_HOME=${HOME_ROOT}/.config
 export LD_LIBRARY_PATH=${RUNTIME_ROOT}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
+# Keep ALSA pointed at the staged configuration; the MV200 alsa-lib was built
+# with a host prefix and cannot find its own alsa.conf on the target.
+if [ -f "${RUNTIME_ROOT}/share/alsa/alsa.conf" ]; then
+    export ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${RUNTIME_ROOT}/share/alsa/alsa.conf}
+fi
 export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-mali}
 export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-alsa}
 export HISTB_LOG_ROOT=${STORAGE_ROOT}/ee/logs

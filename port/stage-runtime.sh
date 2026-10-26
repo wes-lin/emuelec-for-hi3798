@@ -239,17 +239,19 @@ while IFS= read -r library; do
 done < <(find "${OVERLAY}/lib" -maxdepth 1 -type f \
   \( -name 'libSDL2-2.0.so*' -o -name 'libSDL2_mixer*.so*' \
      -o -name 'libogg.so*' -o -name 'libvorbis*.so*' \
-     -o -name 'libfreeimage*.so*' -o -name 'libcurl.so*' \) | sort)
+     -o -name 'libfreeimage*.so*' -o -name 'libcurl.so*' \
+     -o -name 'libasound.so*' \) | sort)
 
 # Keep an identity record inside the rootfs itself.  The release package adds
 # the final sparse-image checksum later, but that checksum cannot be embedded
 # in the filesystem it hashes.  This deterministic subset is enough for live
 # target tooling to bind evidence to the exact public recipe and core set.
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${HISTB_EMUELEC_ROOT}" show -s --format=%ct HEAD)}"
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${HISTB_GIT_ROOT}" show -s --format=%ct HEAD)}"
 RUNTIME_RECIPE_SHA256="$(
   (
-    cd "${HISTB_EMUELEC_ROOT}"
-    find tools/histb -path 'tools/histb/.git' -prune -o -type f -print0 |
+    cd "${HISTB_EMUELEC_TOOL_ROOT}"
+    find . -path './.git' -prune -o -name '__pycache__' -prune \
+      -o -type f -print0 |
       LC_ALL=C sort -z | xargs -0 sha256sum
   ) | sha256sum | awk '{print $1}'
 )"
@@ -257,8 +259,8 @@ cat >"${OVERLAY}/BUILD-INFO" <<EOF
 kind=rootfs-runtime
 source_date_epoch=${SOURCE_DATE_EPOCH}
 recipe_sha256=${RUNTIME_RECIPE_SHA256}
-target=hi3798mv100-hi3798mdmo1g
-abi=ARMv7 EABI5 softfp
+target=${HISTB_TARGET_ID}
+abi=${HISTB_ABI_LABEL}
 fceumm=236ccdfc911e84c60fea6b9d0699c2d440a8de14
 gambatte=d9d6cd06382d1ced30de34d56d3609452323dab1
 gpsp=8d268a6bb2cd799f8f2791ebb544a7ef550cfc6f

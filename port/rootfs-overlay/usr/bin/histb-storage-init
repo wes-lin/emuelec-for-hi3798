@@ -38,9 +38,9 @@ mv -f "${STORAGE_ROOT}/.histb-emuelec-storage-v1.new" \
 if [ "${ENABLE}" = --enable ]; then
     touch "${STORAGE_ROOT}/ee/enable-autostart"
     rm -f "${STORAGE_ROOT}/ee/disable-autostart"
-    echo "p9 storage initialized and autostart enabled: ${STORAGE_ROOT}"
+    echo "root storage initialized and autostart enabled: ${STORAGE_ROOT}"
 else
-    echo "p9 storage initialized with autostart disabled: ${STORAGE_ROOT}"
+    echo "root storage initialized with autostart disabled: ${STORAGE_ROOT}"
     echo "after manual smoke tests: touch ${STORAGE_ROOT}/ee/enable-autostart"
 fi
 sync

@@ -3,8 +3,26 @@
 set -euo pipefail
 
 TREE="${1:-}"
+SDK_ABI="${2:-armv7}"
+case "${SDK_ABI}" in
+  armv7|aarch64) ;;
+  *)
+    echo "usage: $0 PATH-TO-TF-CARD-TREE [armv7|aarch64]" >&2
+    exit 2
+    ;;
+esac
+case "${SDK_ABI}" in
+  armv7)
+    EXPECTED_CLASS='Class:                             ELF32'
+    EXPECTED_MACHINE='Machine:                           ARM'
+    ;;
+  aarch64)
+    EXPECTED_CLASS='Class:                             ELF64'
+    EXPECTED_MACHINE='Machine:                           AArch64'
+    ;;
+esac
 [[ -n "${TREE}" && -d "${TREE}/EmuELEC" ]] || {
-  echo "usage: $0 PATH-TO-TF-CARD-TREE" >&2
+  echo "usage: $0 PATH-TO-TF-CARD-TREE [armv7|aarch64]" >&2
   exit 2
 }
 CORE_DIR="${TREE}/EmuELEC/cores"
@@ -54,15 +72,27 @@ for core in "${CORE_NAMES[@]}"; do
   }
   [[ "$(sha256sum "${binary}" | awk '{print $1}')" = "${expected}" ]]
   header="$(readelf -h "${binary}")"
-  grep -Fq 'Class:                             ELF32' <<<"${header}"
+  grep -Fq "${EXPECTED_CLASS}" <<<"${header}"
   grep -Fq "Data:                              2's complement, little endian" <<<"${header}"
-  grep -Fq 'Machine:                           ARM' <<<"${header}"
-  grep -Eq 'Flags:.*(EABI5|Version5 EABI)' <<<"${header}"
-  grep -Eq 'Flags:.*soft-float ABI' <<<"${header}"
-  if readelf -A "${binary}" | grep -Fq 'Tag_ABI_VFP_args: VFP registers'; then
-    echo "checked-in TF core uses incompatible hard-float ABI: ${binary}" >&2
-    exit 1
-  fi
+  grep -Fq "${EXPECTED_MACHINE}" <<<"${header}"
+  case "${SDK_ABI}" in
+    armv7)
+      grep -Eq 'Flags:.*(EABI5|Version5 EABI)' <<<"${header}"
+      grep -Eq 'Flags:.*soft-float ABI' <<<"${header}"
+      if readelf -A "${binary}" | grep -Fq 'Tag_ABI_VFP_args: VFP registers'; then
+        echo "checked-in TF core uses incompatible hard-float ABI: ${binary}" >&2
+        exit 1
+      fi
+      ;;
+    aarch64)
+      # AArch64 has a single LP64 ABI; a 32-bit core here means the TF tree
+      # came from the MV100 profile and must not boot on an MV200.
+      if grep -Fq 'Class:                             ELF32' <<<"${header}"; then
+        echo "checked-in TF core is 32-bit, expected AArch64: ${binary}" >&2
+        exit 1
+      fi
+      ;;
+  esac
   if ! find "${TREE}/EmuELEC/licenses/libretro-cores/${core}" \
       -type f -print -quit | grep -q .; then
     echo "checked-in TF core lacks license material: ${core}" >&2
@@ -98,4 +128,9 @@ awk '
   END { exit (bad || mappings == 0 || linux == 0) ? 1 : 0 }
 ' "${CONFIG_DIR}/gamecontrollerdb.txt"
 
-printf 'PASS: checked-in TF tree has 10 ARMv7 softfp cores, controller DB, complete hashes, and no BIOS/ROM\n'
+case "${SDK_ABI}" in
+  armv7) abi_label='ARMv7 softfp' ;;
+  aarch64) abi_label='AArch64 LP64' ;;
+esac
+printf 'PASS: checked-in TF tree has 10 %s cores, controller DB, complete hashes, and no BIOS/ROM\n' \
+  "${abi_label}"

@@ -6,23 +6,106 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=env.sh
 source "${SCRIPT_DIR}/env.sh" >/dev/null
 
-SDK_CONFIG_SOURCE="${HISTB_SDK_ROOT}/configs/hi3798mv100/hi3798mdmo1g_hi3798mv100_cfg.mak"
-SDK_CONFIG_SHA256=b73800e5ba039d9e8d67a1c10498e19d69efed24f8801e067ace1b212cdace95
-SDK_PATCH="${SCRIPT_DIR}/patches/SDK-rootbox-HiSTB.patch"
-
-actual_config_sha="$(sha256sum "${SDK_CONFIG_SOURCE}" | awk '{print $1}')"
-if [[ "${actual_config_sha}" != "${SDK_CONFIG_SHA256}" ]]; then
-  echo "pinned SDK configuration checksum mismatch: ${actual_config_sha}" >&2
-  exit 1
+SDK_CONFIG_SOURCE="${HISTB_SDK_ROOT}/${HISTB_SDK_CONFIG_REL}"
+SDK_CONFIG_SHA256="${HISTB_SDK_CONFIG_SHA256}"
+SDK_ROOTFS_DEFAULT_MIB="${HISTB_SDK_ROOTFS_DEFAULT_MIB}"
+SDK_TARGET_CONFIG_SOURCE="${SCRIPT_DIR}/${HISTB_SDK_TARGET_CONFIG_REL}"
+SDK_TARGET_CONFIG_SHA256="${HISTB_SDK_TARGET_CONFIG_SHA256}"
+SDK_EMMC_PARTITIONS_SHA256="${HISTB_SDK_EMMC_PARTITIONS_SHA256}"
+SDK_EMMC_BOOTARGS_SHA256="${HISTB_SDK_EMMC_BOOTARGS_SHA256}"
+SDK_BOARD_CONFIG="${HISTB_SDK_ROOT}/cfg.mak"
+SDK_PATCH="${SCRIPT_DIR}/${HISTB_SDK_ROOTBOX_PATCH_REL}"
+SDK_PATCH_SHA256="${HISTB_SDK_ROOTBOX_PATCH_SHA256}"
+SDK_FASTBOOT_PATCH=""
+SDK_FASTBOOT_PATCH_SHA256=""
+if [[ -n "${HISTB_SDK_FASTBOOT_PATCH_REL}" ]]; then
+  SDK_FASTBOOT_PATCH="${SCRIPT_DIR}/${HISTB_SDK_FASTBOOT_PATCH_REL}"
+  SDK_FASTBOOT_PATCH_SHA256="${HISTB_SDK_FASTBOOT_PATCH_SHA256}"
 fi
-install -m 0644 "${SDK_CONFIG_SOURCE}" "${HISTB_SDK_ROOT}/cfg.mak"
-[[ "$(grep -c '^CFG_HI_EMMC_ROOTFS_SIZE=128$' "${HISTB_SDK_ROOT}/cfg.mak")" = 1 ]] || {
-  echo "pinned SDK config no longer has the expected 128 MiB rootfs setting" >&2
+
+verify_sha256() {
+  local path="$1" expected="$2" label="$3" actual
+  actual="$(sha256sum "${path}" | awk '{print $1}')"
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "${label} checksum mismatch: ${actual} (expected ${expected})" >&2
+    exit 1
+  fi
+}
+
+[[ -f "${SDK_CONFIG_SOURCE}" ]] || {
+  echo "pinned SDK board configuration is missing: ${SDK_CONFIG_SOURCE}" >&2
+  echo "  selected target: ${HISTB_TARGET} (${HISTB_TARGET_ID})" >&2
+  echo "  HISTB_SDK_ROOT:  ${HISTB_SDK_ROOT}" >&2
   exit 1
 }
-sed -i 's/^CFG_HI_EMMC_ROOTFS_SIZE=128$/CFG_HI_EMMC_ROOTFS_SIZE=6846/' \
-  "${HISTB_SDK_ROOT}/cfg.mak"
-grep -qx 'CFG_HI_EMMC_ROOTFS_SIZE=6846' "${HISTB_SDK_ROOT}/cfg.mak"
+verify_sha256 "${SDK_CONFIG_SOURCE}" "${SDK_CONFIG_SHA256}" "pinned SDK configuration"
+
+if [[ -n "${HISTB_SDK_TARGET_CONFIG_REL}" ]]; then
+  # Target-owned configuration set.  The pinned upstream file above only proves
+  # the SDK tree is the expected release; the installed board config, eMMC
+  # partition table and bootargs come from port/sdk-configs/<soc>/ instead.
+  [[ -f "${SDK_TARGET_CONFIG_SOURCE}" ]] || {
+    echo "target-owned SDK board configuration is missing: ${SDK_TARGET_CONFIG_SOURCE}" >&2
+    echo "  selected target: ${HISTB_TARGET} (${HISTB_TARGET_ID})" >&2
+    exit 1
+  }
+  verify_sha256 "${SDK_TARGET_CONFIG_SOURCE}" "${SDK_TARGET_CONFIG_SHA256}" \
+    "target SDK board configuration"
+  SDK_ACTIVE_CONFIG_LABEL="target-owned"
+  SDK_ACTIVE_CONFIG_SHA256="${SDK_TARGET_CONFIG_SHA256}"
+
+  install -m 0644 "${SDK_TARGET_CONFIG_SOURCE}" "${SDK_BOARD_CONFIG}"
+  for expected in \
+      "CFG_HI_CHIP_TYPE=${HISTB_SOC}" \
+      "CFG_HI_64BIT_SYSTEM=y" \
+      "CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}" \
+      "CFG_HI_OUT_DIR=${HISTB_BOARD}" \
+      "CFG_HI_AARCH64_TOOLCHAINS_NAME=${HISTB_TOOLCHAIN_NAME}"; do
+    grep -qx "${expected}" "${SDK_BOARD_CONFIG}" || {
+      echo "target SDK board configuration is missing '${expected}'" >&2
+      exit 1
+    }
+  done
+
+  SDK_TARGET_CONFIG_DIR="$(dirname "${SDK_TARGET_CONFIG_SOURCE}")"
+  SDK_PREBUILTS_DIR="${HISTB_SDK_ROOT}/configs/${HISTB_SOC}/prebuilts"
+  [[ -d "${SDK_PREBUILTS_DIR}" ]] || {
+    echo "SDK prebuilts directory is missing: ${SDK_PREBUILTS_DIR}" >&2
+    exit 1
+  }
+  install -m 0644 "${SDK_TARGET_CONFIG_DIR}/emmc_partitions.xml" \
+    "${SDK_PREBUILTS_DIR}/emmc_partitions.xml"
+  install -m 0644 "${SDK_TARGET_CONFIG_DIR}/emmc_bootargs.txt" \
+    "${SDK_PREBUILTS_DIR}/emmc_bootargs.txt"
+  verify_sha256 "${SDK_PREBUILTS_DIR}/emmc_partitions.xml" \
+    "${SDK_EMMC_PARTITIONS_SHA256}" "installed eMMC partition table"
+  verify_sha256 "${SDK_PREBUILTS_DIR}/emmc_bootargs.txt" \
+    "${SDK_EMMC_BOOTARGS_SHA256}" "installed eMMC bootargs"
+  # The prebuilt bootargs must describe the same root partition as the profile.
+  grep -q "root=/dev/${HISTB_ROOTFS_DEVICE} " "${SDK_PREBUILTS_DIR}/emmc_bootargs.txt" || {
+    echo "installed eMMC bootargs do not use root=/dev/${HISTB_ROOTFS_DEVICE}" >&2
+    exit 1
+  }
+else
+  # MV100 keeps using its historical pinned SDK board configuration unchanged.
+  SDK_ACTIVE_CONFIG_LABEL="pinned"
+  SDK_ACTIVE_CONFIG_SHA256="${SDK_CONFIG_SHA256}"
+  install -m 0644 "${SDK_CONFIG_SOURCE}" "${SDK_BOARD_CONFIG}"
+  [[ "$(grep -c "^CFG_HI_EMMC_ROOTFS_SIZE=${SDK_ROOTFS_DEFAULT_MIB}$" "${SDK_BOARD_CONFIG}")" = 1 ]] || {
+    echo "pinned SDK config no longer has the expected ${SDK_ROOTFS_DEFAULT_MIB} MiB rootfs setting" >&2
+    exit 1
+  }
+  sed -i "s/^CFG_HI_EMMC_ROOTFS_SIZE=${SDK_ROOTFS_DEFAULT_MIB}$/CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}/" \
+    "${SDK_BOARD_CONFIG}"
+  grep -qx "CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}" "${SDK_BOARD_CONFIG}"
+fi
+
+[[ -f "${SDK_PATCH}" ]] || {
+  echo "SDK rootbox patch is missing: ${SDK_PATCH}" >&2
+  echo "  selected target: ${HISTB_TARGET} (${HISTB_TARGET_ID})" >&2
+  exit 1
+}
+verify_sha256 "${SDK_PATCH}" "${SDK_PATCH_SHA256}" "SDK rootbox patch"
 
 if git -C "${HISTB_SDK_ROOT}" apply --reverse --check "${SDK_PATCH}" >/dev/null 2>&1; then
   :
@@ -30,7 +113,82 @@ elif git -C "${HISTB_SDK_ROOT}" apply --check "${SDK_PATCH}" >/dev/null 2>&1; th
   git -C "${HISTB_SDK_ROOT}" apply "${SDK_PATCH}"
 else
   echo "SDK rootbox.mak is neither the pinned base nor the expected HiSTB patch state" >&2
+  echo "  selected target: ${HISTB_TARGET} (${HISTB_TARGET_ID})" >&2
+  echo "  patch:           ${SDK_PATCH}" >&2
   exit 1
+fi
+
+if [[ -n "${SDK_FASTBOOT_PATCH}" ]]; then
+  # MV200 only: enable the hush parser so the stored bootcmd can probe for a
+  # USB stick with `if fatload usb ...` and fall back to eMMC.
+  [[ -f "${SDK_FASTBOOT_PATCH}" ]] || {
+    echo "SDK fastboot patch is missing: ${SDK_FASTBOOT_PATCH}" >&2
+    echo "  selected target: ${HISTB_TARGET} (${HISTB_TARGET_ID})" >&2
+    exit 1
+  }
+  verify_sha256 "${SDK_FASTBOOT_PATCH}" "${SDK_FASTBOOT_PATCH_SHA256}" "SDK fastboot patch"
+  if git -C "${HISTB_SDK_ROOT}" apply --reverse --check "${SDK_FASTBOOT_PATCH}" >/dev/null 2>&1; then
+    :
+  elif git -C "${HISTB_SDK_ROOT}" apply --check "${SDK_FASTBOOT_PATCH}" >/dev/null 2>&1; then
+    git -C "${HISTB_SDK_ROOT}" apply "${SDK_FASTBOOT_PATCH}"
+  else
+    echo "SDK fastboot config is neither the pinned base nor the expected HiSTB patch state" >&2
+    echo "  selected target: ${HISTB_TARGET} (${HISTB_TARGET_ID})" >&2
+    echo "  patch:           ${SDK_FASTBOOT_PATCH}" >&2
+    exit 1
+  fi
+
+  # The board header is the only place that survives the build: the SDK
+  # regenerates include/configs/hi3798mv2x_config.h from cfg.mak on every
+  # invocation, so a define placed there is silently dropped.
+  FASTBOOT_CONFIG="${HISTB_SDK_ROOT}/source/boot/fastboot/include/configs/hi3798mv2x.h"
+  grep -qx '#define CONFIG_SYS_HUSH_PARSER' "${FASTBOOT_CONFIG}" || {
+    echo "fastboot hush parser is not enabled in ${FASTBOOT_CONFIG}" >&2
+    exit 1
+  }
+
+  INSTALLED_BOOTARGS="${HISTB_SDK_ROOT}/configs/${HISTB_SOC}/prebuilts/emmc_bootargs.txt"
+  grep -q '^bootcmd=.*usb start.*fatload usb [0-9]:[0-9].*HIKERNEL.BIN.*mmc read ' \
+    "${INSTALLED_BOOTARGS}" || {
+    echo "installed bootcmd does not probe USB and fall back to eMMC: ${INSTALLED_BOOTARGS}" >&2
+    exit 1
+  }
+  grep -q '^bootargs_usb=.*root=/dev/sda2 ' "${INSTALLED_BOOTARGS}" || {
+    echo "installed bootargs_usb does not use root=/dev/sda2: ${INSTALLED_BOOTARGS}" >&2
+    exit 1
+  }
+
+  # The kernel loaded from the stick has to mount its own rootfs, so the USB
+  # host controllers must not be modules: the vendor defconfig builds
+  # xhci-plat/ehci-platform/ohci-platform as =m, and those .ko files live on the
+  # very /dev/sda2 the kernel is trying to mount.  The kernel panics with
+  # "VFS: Unable to mount root fs" before any module can be loaded.  The DTS
+  # nodes are generic-xhci / generic-ehci / generic-ohci, so these three platform
+  # drivers are the ones that matter.  Both copies are pinned because
+  # source/kernel/Makefile copies linux-4.4.y.patch over linux-4.4.y on every
+  # make invocation, and that copy is what the defconfig target reads.
+  for defconfig in \
+      "${HISTB_SDK_ROOT}/source/kernel/linux-4.4.y.patch/arch/arm64/configs/hi3798mv200_defconfig" \
+      "${HISTB_SDK_ROOT}/source/kernel/linux-4.4.y/arch/arm64/configs/hi3798mv200_defconfig"; do
+    [[ -f "${defconfig}" ]] || {
+      echo "kernel defconfig is missing: ${defconfig}" >&2
+      exit 1
+    }
+    sed -i \
+      -e 's/^CONFIG_USB_XHCI_PLATFORM=m$/CONFIG_USB_XHCI_PLATFORM=y/' \
+      -e 's/^CONFIG_USB_EHCI_HCD_PLATFORM=m$/CONFIG_USB_EHCI_HCD_PLATFORM=y/' \
+      -e 's/^CONFIG_USB_OHCI_HCD_PLATFORM=m$/CONFIG_USB_OHCI_HCD_PLATFORM=y/' \
+      "${defconfig}"
+    for expected in \
+        CONFIG_USB_XHCI_PLATFORM=y \
+        CONFIG_USB_EHCI_HCD_PLATFORM=y \
+        CONFIG_USB_OHCI_HCD_PLATFORM=y; do
+      grep -qx "${expected}" "${defconfig}" || {
+        echo "kernel defconfig lacks '${expected}': ${defconfig}" >&2
+        exit 1
+      }
+    done
+  done
 fi
 
 grep -Fq 'HISTB_EMUELEC_ROOTFS_OVERLAY ?= $(HISTB_EMUELEC_TOOL_ROOT)/rootfs-overlay' \
@@ -56,6 +214,89 @@ for required in \
     exit 1
   }
 done
+
+# Dropbear implements SSH login and the "subsystem sftp" exec, but the SFTP
+# protocol itself lives in a helper binary at the absolute path compiled into
+# dropbear (2026.94 uses /usr/libexec/sftp-server).  The EmuELEC rootfs never
+# shipped it, so SSH login worked while every SFTP client failed on the device
+# with "sh: /usr/libexec/sftp-server: not found".  Validate the pinned helper
+# before it is staged so a corrupted or wrong-architecture blob cannot ship.
+"${SCRIPT_DIR}/check-sftp-server.sh"
+
 git -C "${HISTB_SDK_ROOT}" diff --check -- rootbox.mak
 
-echo "SDK integration ready: hi3798mdmo1g config ${SDK_CONFIG_SHA256}, p9 rootfs 6846 MiB"
+# The SPC060-2 extfs rule calls $(ROOTFS_SRC_DIR)/scripts/check_sparse_ext4.py,
+# but that release tree does not ship the file, so `make extfs` would abort
+# after make_ext4fs has already produced a valid image.  Install the port's
+# structural checker at the expected path (idempotent, content-compared) so the
+# vendor Makefile gate works without patching the vendor Makefile.
+SPARSE_CHECK_SOURCE="${SCRIPT_DIR}/scripts/check_sparse_ext4.py"
+SPARSE_CHECK_DEST="${HISTB_SDK_ROOT}/source/rootfs/scripts/check_sparse_ext4.py"
+[[ -f "${SPARSE_CHECK_SOURCE}" ]] || {
+  echo "port sparse ext4 checker is missing: ${SPARSE_CHECK_SOURCE}" >&2
+  exit 1
+}
+mkdir -p "$(dirname "${SPARSE_CHECK_DEST}")"
+if ! cmp -s "${SPARSE_CHECK_SOURCE}" "${SPARSE_CHECK_DEST}"; then
+  install -m 0755 "${SPARSE_CHECK_SOURCE}" "${SPARSE_CHECK_DEST}"
+fi
+[[ -x "${SPARSE_CHECK_DEST}" ]] || {
+  echo "installed sparse ext4 checker is not executable: ${SPARSE_CHECK_DEST}" >&2
+  exit 1
+}
+
+# The checked-in rootfs overlay is target neutral.  Stage a per-target copy so
+# the rootfs identity (root partition, data partition and marker) matches the
+# selected profile instead of the historical MV100 p9 layout.  build-all.sh
+# passes this staged directory to the SDK as HISTB_EMUELEC_ROOTFS_OVERLAY.
+ROOTFS_OVERLAY_SOURCE="${SCRIPT_DIR}/rootfs-overlay"
+ROOTFS_OVERLAY_STAGE="${HISTB_WORK_ROOT}/build/rootfs-overlay"
+case "${ROOTFS_OVERLAY_STAGE}" in
+  "${HISTB_WORK_ROOT}/build/"*) ;;
+  *) echo "unsafe rootfs overlay staging path: ${ROOTFS_OVERLAY_STAGE}" >&2; exit 1 ;;
+esac
+rm -rf -- "${ROOTFS_OVERLAY_STAGE}"
+mkdir -p "${ROOTFS_OVERLAY_STAGE}"
+cp -a "${ROOTFS_OVERLAY_SOURCE}/." "${ROOTFS_OVERLAY_STAGE}/"
+rm -f "${ROOTFS_OVERLAY_STAGE}/etc/histb-emuelec-"*"-root-storage-v1" 2>/dev/null || true
+# The pinned SFTP helper is AArch64 only.  Staging it into the 32-bit MV100
+# rootfs would ship an ELF64 payload whose interpreter does not exist there, so
+# keep that profile free of it (SSH login is unaffected either way).
+if [[ "${HISTB_TARGET}" != mv200 ]]; then
+  rm -f "${ROOTFS_OVERLAY_STAGE}/usr/libexec/sftp-server"
+fi
+printf '%s\n' "${HISTB_STORAGE_MARKER}" \
+  >"${ROOTFS_OVERLAY_STAGE}/etc/${HISTB_STORAGE_MARKER}"
+# MV200 rootfs images are also booted from the USB boot disk, whose root is
+# /dev/sda2 instead of the eMMC p7 partition.  Record that second accepted root
+# device so histb-storage-guard allows both boot paths.
+USB_ROOT_DEVICE=
+if [[ "${HISTB_BOARD}" = hi3798mv2dmo ]]; then
+  USB_ROOT_DEVICE="${HISTB_USB_ROOT_DEVICE:-/dev/sda2}"
+  USB_ROOT_DEVICE="${USB_ROOT_DEVICE#/dev/}"
+fi
+cat >"${ROOTFS_OVERLAY_STAGE}/etc/histb-emuelec-root-storage.conf" <<EOF
+# Generated by tools/histb/prepare-sdk-integration.sh; do not edit on target.
+target=${HISTB_TARGET_ID}
+root_device=${HISTB_ROOTFS_DEVICE}
+usb_root_device=${USB_ROOT_DEVICE}
+root_partition=${HISTB_ROOTFS_PART}
+data_device=${HISTB_DATA_DEVICE}
+marker=${HISTB_STORAGE_MARKER}
+EOF
+chmod 0644 "${ROOTFS_OVERLAY_STAGE}/etc/histb-emuelec-root-storage.conf" \
+  "${ROOTFS_OVERLAY_STAGE}/etc/${HISTB_STORAGE_MARKER}"
+
+# Kernel module policy.  MV100 boots an Ecoo Android kernel with built-in
+# display/Mali drivers and must never insert the SDK /kmod tree.  MV200 boots
+# the HiSTB SDK kernel, whose hi_fb/mali/hdmi drivers are loadable modules;
+# S90modules loads them only when the running release matches this value.
+cat >"${ROOTFS_OVERLAY_STAGE}/etc/default/histb-kmod" <<EOF
+# Generated by tools/histb/prepare-sdk-integration.sh; do not edit on target.
+HISTB_KMOD_LOAD=${HISTB_KMOD_LOAD}
+HISTB_KMOD_EXPECTED_KERNEL=${HISTB_KMOD_EXPECTED_KERNEL}
+EOF
+chmod 0644 "${ROOTFS_OVERLAY_STAGE}/etc/default/histb-kmod"
+
+echo "SDK integration ready: ${HISTB_BOARD} (${SDK_ACTIVE_CONFIG_LABEL}) config ${SDK_ACTIVE_CONFIG_SHA256}, ${HISTB_ROOTFS_PART} rootfs ${HISTB_ROOTFS_SIZE_MIB} MiB"
+echo "Rootfs overlay staged for /dev/${HISTB_ROOTFS_DEVICE}: ${ROOTFS_OVERLAY_STAGE}"

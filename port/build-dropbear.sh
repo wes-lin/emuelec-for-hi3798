@@ -37,7 +37,7 @@ tar -xjf "${SOURCE_ARCHIVE}" -C "${SOURCE_ROOT}" --strip-components=1
 (
   cd "${SOURCE_ROOT}"
   ./configure \
-    --host=arm-histbv310-linux \
+    --host="${HISTB_HOST_TRIPLET}" \
     --prefix=/usr \
     --disable-zlib \
     --disable-harden \
@@ -68,8 +68,8 @@ source_sha256=${DROPBEAR_SHA256}
 binary_sha256=${output_sha}
 binary_size=$(stat -c %s "${OUTPUT}")
 programs=dropbear,dropbearkey
-abi=ARMv7_EABI5_softfp
-interpreter=/lib/ld-linux.so.3
+abi=${HISTB_ABI_TOKEN}
+interpreter=${HISTB_EXPECTED_INTERPRETER}
 result=PASS
 EOF
 mv -f "${REPORT}.new" "${REPORT}"

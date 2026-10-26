@@ -57,19 +57,45 @@ actual=$(sha256sum "${CANDIDATE}" | awk '{print $1}')
     exit 1
 }
 
+# The runtime root carries the target identity written by the image build.
+# MV100 is a 32-bit ARM softfp userland, MV200 is 64-bit AArch64, so the same
+# TF card can only supply cores built for the ABI of the running system.
+ROOT_STORAGE_CONF=${HISTB_ROOT_STORAGE_CONF:-/etc/histb-emuelec-root-storage.conf}
+CORE_ABI=
+if [ -r "${ROOT_STORAGE_CONF}" ]; then
+    target_id=$(awk -F= '$1 == "target" { print $2; exit }' "${ROOT_STORAGE_CONF}")
+    case "${target_id}" in
+        *mv200*) CORE_ABI=aarch64 ;;
+        *mv100*) CORE_ABI=arm32 ;;
+    esac
+fi
+if [ -z "${CORE_ABI}" ]; then
+    case "$(uname -m 2>/dev/null || true)" in
+        aarch64|arm64) CORE_ABI=aarch64 ;;
+        *) CORE_ABI=arm32 ;;
+    esac
+fi
+
 elf_magic=$(dd if="${CANDIDATE}" bs=1 count=6 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 machine=$(dd if="${CANDIDATE}" bs=1 skip=18 count=2 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 flag_hex=$(dd if="${CANDIDATE}" bs=1 skip=37 count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
-[ "${elf_magic}" = 7f454c460101 ] && [ "${machine}" = 2800 ] || {
-    echo "TF core rejected: expected 32-bit little-endian ARM ELF" >&2
-    exit 1
-}
-case "${flag_hex}" in ''|*[!0-9a-f]*) echo "TF core rejected: unreadable ARM flags" >&2; exit 1 ;; esac
-flag_byte=$((0x${flag_hex}))
-[ $((flag_byte & 4)) -eq 0 ] || {
-    echo "TF core rejected: hard-float ABI is incompatible with this softfp system" >&2
-    exit 1
-}
+if [ "${CORE_ABI}" = aarch64 ]; then
+    [ "${elf_magic}" = 7f454c460201 ] && [ "${machine}" = b700 ] || {
+        echo "TF core rejected: expected 64-bit little-endian AArch64 ELF" >&2
+        exit 1
+    }
+else
+    [ "${elf_magic}" = 7f454c460101 ] && [ "${machine}" = 2800 ] || {
+        echo "TF core rejected: expected 32-bit little-endian ARM ELF" >&2
+        exit 1
+    }
+    case "${flag_hex}" in ''|*[!0-9a-f]*) echo "TF core rejected: unreadable ARM flags" >&2; exit 1 ;; esac
+    flag_byte=$((0x${flag_hex}))
+    [ $((flag_byte & 4)) -eq 0 ] || {
+        echo "TF core rejected: hard-float ABI is incompatible with this softfp system" >&2
+        exit 1
+    }
+fi
 
 selected=${CANDIDATE}
 source=direct-tf

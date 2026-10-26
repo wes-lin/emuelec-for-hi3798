@@ -3,6 +3,8 @@
 set -eu
 
 STORAGE_ROOT=${HISTB_STORAGE_ROOT:-/storage}
+IDENTITY=${HISTB_ROOT_STORAGE_IDENTITY:-/etc/histb-emuelec-root-storage.conf}
+IDENTITY_ETC=${HISTB_ROOT_STORAGE_ETC:-/etc}
 REQUIRE_MARKER=0
 
 case "${1:-}" in
@@ -21,8 +23,63 @@ esac
     echo "storage root is missing: ${STORAGE_ROOT}" >&2
     exit 1
 }
+
+# The identity file is generated at image build time by
+# tools/histb/prepare-sdk-integration.sh.  It records which eMMC partitions
+# this rootfs was built for: MV100 uses p9 rootfs plus p13 data, while the
+# MV200 seven-partition layout uses p7 rootfs and has no separate data
+# partition (data_device=none).
+[ -r "${IDENTITY}" ] || {
+    echo "root storage identity is missing: ${IDENTITY}" >&2
+    exit 1
+}
+conf_value() {
+    awk -F= -v key="$1" '
+        $1 == key { value = $2; count++ }
+        END { if (count != 1 || value == "") exit 1; print value }
+    ' "${IDENTITY}"
+}
+root_device=$(conf_value root_device) || {
+    echo "root storage identity is unreadable: ${IDENTITY}" >&2
+    exit 1
+}
+root_partition=$(conf_value root_partition) || {
+    echo "root storage identity lacks root_partition: ${IDENTITY}" >&2
+    exit 1
+}
+data_device=$(conf_value data_device) || {
+    echo "root storage identity lacks data_device: ${IDENTITY}" >&2
+    exit 1
+}
+marker=$(conf_value marker) || {
+    echo "root storage identity lacks marker: ${IDENTITY}" >&2
+    exit 1
+}
+# Optional second root device.  The USB boot image uses /dev/sda2 as its root
+# while the eMMC profile keeps ${root_device}; both are the same rootfs image,
+# so the guard accepts either name but still refuses every other device.
+usb_root_device=$(awk -F= '
+    $1 == "usb_root_device" { value = $2; count++ }
+    END { if (count != 1 || value == "") exit 1; print value }
+' "${IDENTITY}" 2>/dev/null) || usb_root_device=
+case "${usb_root_device}" in
+    "") ;;
+    sd[a-z][0-9]*) ;;
+    *)
+        echo "root storage identity has an unexpected usb device: ${usb_root_device}" >&2
+        exit 1
+        ;;
+esac
+case "${root_device}" in
+    mmcblk[0-9]p[0-9]*) ;;
+    *)
+        echo "root storage identity has an unexpected device: ${root_device}" >&2
+        exit 1
+        ;;
+esac
+
 if mountpoint -q "${STORAGE_ROOT}"; then
-    echo "refusing a separate /storage mount; full-flash storage must stay inside p9" >&2
+    echo "refusing a separate /storage mount; full-flash storage must stay inside ${root_partition}" >&2
     exit 1
 fi
 root_info=$(awk '
@@ -44,24 +101,36 @@ root_source=${root_rest#* }
     echo "root filesystem is not an identifiable ext4 mount" >&2
     exit 1
 }
-case "${root_source}" in
-    /dev/mmcblk0p13|/dev/mmcblk0p13*)
-        echo "refusing cadata as the root filesystem" >&2
-        exit 1
-        ;;
-esac
+# MV200 records data_device=none: its seven-partition layout has no separate
+# data partition, so user data lives inside the p7 rootfs.  Only reject the
+# data partition as root when the profile actually defines one.
+if [ "${data_device}" != none ]; then
+    case "${root_source}" in
+        "/dev/${data_device}"|"/dev/${data_device}"*)
+            echo "refusing the ${data_device} data partition as the root filesystem" >&2
+            exit 1
+            ;;
+    esac
+fi
 uevent=/sys/dev/block/${root_devid}/uevent
-[ -r "${uevent}" ] && grep -qx 'DEVNAME=mmcblk0p9' "${uevent}" || {
-    echo "root filesystem is not the authenticated mmcblk0p9 partition" >&2
+[ -r "${uevent}" ] || {
+    echo "root block device uevent is unreadable: ${uevent}" >&2
     exit 1
 }
-grep -qx 'histb-emuelec-p9-root-storage-v1' \
-    /etc/histb-emuelec-p9-root-storage-v1 2>/dev/null || {
-    echo "p9 root-storage image marker is missing" >&2
+if ! grep -qx "DEVNAME=${root_device}" "${uevent}"; then
+    if [ -z "${usb_root_device}" ] || ! grep -qx "DEVNAME=${usb_root_device}" "${uevent}"; then
+        echo "root filesystem is not the authenticated ${root_device} partition" >&2
+        [ -z "${usb_root_device}" ] || \
+            echo "and does not match the USB root device ${usb_root_device}" >&2
+        exit 1
+    fi
+fi
+grep -qx "${marker}" "${IDENTITY_ETC}/${marker}" 2>/dev/null || {
+    echo "${root_partition} root-storage image marker is missing" >&2
     exit 1
 }
 [ "$(stat -c %d /)" = "$(stat -c %d "${STORAGE_ROOT}")" ] || {
-    echo "storage root is not on the p9 root filesystem" >&2
+    echo "storage root is not on the ${root_partition} root filesystem" >&2
     exit 1
 }
 
@@ -76,3 +145,5 @@ if [ "${REQUIRE_MARKER}" -eq 1 ]; then
         exit 1
     }
 fi
+
+exit 0

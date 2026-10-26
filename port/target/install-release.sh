@@ -41,12 +41,12 @@ fi
 
 if [ "${STATE_ROOT}" = /storage/ee ]; then
     if [ ! -x /usr/bin/histb-storage-guard ]; then
-        echo "refusing install without the p9 storage identity guard" >&2
+        echo "refusing install without the root storage identity guard" >&2
         exit 1
     fi
     if ! HISTB_STORAGE_ROOT=/storage \
         /usr/bin/histb-storage-guard --require-marker; then
-        echo "refusing install outside the authenticated mmcblk0p9 root storage" >&2
+        echo "refusing install outside the authenticated root storage" >&2
         exit 1
     fi
 fi

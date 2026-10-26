@@ -22,7 +22,9 @@ resolve_library() {
   for directory in \
       "${RUNTIME_ROOT}/lib" \
       "${ROOTBOX}/lib" \
+      "${ROOTBOX}/lib64" \
       "${ROOTBOX}/usr/lib" \
+      "${ROOTBOX}/usr/lib64" \
       "${ROOTBOX}/usr/local/lib"; do
     if [[ -e "${directory}/${name}" ]]; then
       return 0
@@ -50,4 +52,38 @@ if (( missing != 0 )); then
   exit 1
 fi
 
-echo "Runtime dependency closure OK for ${checked} ARM ELF files"
+echo "Runtime dependency closure OK for ${checked} ${HISTB_EXPECTED_ELF_MACHINE} ELF files"
+
+# Audio regression gate.  An SDL2 configured without ALSA headers still links
+# and still starts, so nothing fails until EmulationStation logs "Audio target
+# 'alsa' not available" on the device.  Equally, an alsa-lib built with a host
+# --prefix resolves "/cards/aliases.conf" below that host prefix and cannot open
+# any PCM.  Both halves are cheap to assert here, before the image is packed.
+if [[ "${HISTB_ALSA_BUILD_NEEDED}" = 1 ]]; then
+  sdl2_library="$(find "${RUNTIME_ROOT}/lib" -maxdepth 1 \
+    -name 'libSDL2-2.0.so.0.*' -type f | head -n1)"
+  alsa_library="${RUNTIME_ROOT}/lib/libasound.so.2.0.0"
+  if [[ -z "${sdl2_library}" || ! -f "${alsa_library}" ]]; then
+    echo "missing staged SDL2 or libasound under ${RUNTIME_ROOT}/lib" >&2
+    exit 1
+  fi
+  grep -aq 'libasound\.so\.2' "${sdl2_library}" || {
+    echo "SDL2 was built without the ALSA backend: ${sdl2_library}" >&2
+    exit 1
+  }
+  # Source-path strings (__FILE__) are fine; a build-prefix configuration path
+  # is not, because nothing exists there on the device.
+  if grep -aq "${HISTB_ALSA_PREFIX}" "${alsa_library}"; then
+    echo "libasound resolves its configuration below the build prefix: ${HISTB_ALSA_PREFIX}" >&2
+    exit 1
+  fi
+  grep -aq '/opt/emuelec/share/alsa' "${alsa_library}" || {
+    echo "libasound does not point at the runtime ALSA configuration" >&2
+    exit 1
+  }
+  [[ -f "${RUNTIME_ROOT}/share/alsa/alsa.conf" ]] || {
+    echo "missing staged ALSA configuration for ${HISTB_TARGET}" >&2
+    exit 1
+  }
+  echo "Audio backend gate OK: SDL2 alsa driver + ${HISTB_TARGET} alsa configuration"
+fi

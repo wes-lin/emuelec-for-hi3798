@@ -11,8 +11,11 @@ PUGIXML_VERSION="7247a823b72259a2b814696838d02f7424a8ce0e"
 JOBS="${HISTB_JOBS:-8}"
 
 SOURCE_CACHE="${HISTB_WORK_ROOT}/cache/sources"
-BUILD_BASE="${HISTB_WORK_ROOT}/build/emulationstation-${ES_VERSION}-histb-v1"
-PREFIX="${HISTB_WORK_ROOT}/build/emulationstation-deps-prefix-v1"
+# Build trees are target-scoped: the MV100 (ARMv7) and MV200 (AArch64)
+# dependency prefixes must never be shared, otherwise a stale 32-bit libtool
+# archive or libSDL2 would silently be picked up by the other target.
+BUILD_BASE="${HISTB_WORK_ROOT}/build/emulationstation-${ES_VERSION}-histb-${HISTB_TARGET}-v1"
+PREFIX="${HISTB_WORK_ROOT}/build/emulationstation-deps-${HISTB_TARGET}-prefix-v1"
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec"
 SDL_STAGE="${OVERLAY}"
 CMAKE_BIN="${HISTB_WORK_ROOT}/host-tools/cmake-3.20.6-linux-x86_64/bin/cmake"
@@ -83,7 +86,7 @@ BASE_CPPFLAGS="--sysroot=${HISTB_SYSROOT} -I${PREFIX}/include -I${HISTB_VENDOR_I
 BASE_CFLAGS="${HISTB_ARCH_FLAGS} -O2 -fPIC"
 BASE_CXXFLAGS="${HISTB_ARCH_FLAGS} -O2 -fPIC"
 BASE_LDFLAGS="--sysroot=${HISTB_SYSROOT} -L${PREFIX}/lib -L${HISTB_VENDOR_LIB} -Wl,-rpath-link,${PREFIX}/lib -Wl,-rpath-link,${HISTB_VENDOR_LIB}"
-HOST_TRIPLET="arm-linux-gnueabi"
+HOST_TRIPLET="${HISTB_HOST_TRIPLET}"
 
 # Seed the private dependency prefix with the already verified HiSTB SDL2
 # development files. Rewrite only the build-time prefix; the target SONAME and
@@ -221,6 +224,10 @@ tar -xzf "${PUGIXML_ARCHIVE}" --strip-components=1 -C "${ES_SRC}/external/pugixm
 patch -d "${ES_SRC}" -p1 < "${SCRIPT_DIR}/patches/EmulationStation-HiSTB.patch"
 patch -d "${ES_SRC}" -p1 < "${SCRIPT_DIR}/patches/EmulationStation-OptionalSplash-HiSTB.patch"
 patch -d "${ES_SRC}" -p1 < "${SCRIPT_DIR}/patches/EmulationStation-ControllerDB-HiSTB.patch"
+# glibc 2.22 (the only glibc shipped with the HiSTB AArch64 toolchain) decodes
+# wait status through __WAIT_INT(), i.e. (*(int *) &(status)), which rejects the
+# rvalue returned by pclose().  Bind the status to a local int first.
+patch -d "${ES_SRC}" -p1 < "${SCRIPT_DIR}/patches/EmulationStation-Glibc222WaitStatus-HiSTB.patch"
 
 echo "[7/7] EmulationStation GLES1 / Mali-fbdev"
 ES_BUILD="${BUILD_BASE}/cmake-build"
@@ -249,8 +256,8 @@ export HISTB_ES_PREFIX="${PREFIX}"
   -DFREETYPE_INCLUDE_DIR_ft2build="${HISTB_VENDOR_INCLUDE}/freetype2" \
   -DFREETYPE_INCLUDE_DIR_freetype2="${HISTB_VENDOR_INCLUDE}/freetype2" \
   -DFREETYPE_LIBRARY_RELEASE="${HISTB_VENDOR_LIB}/libfreetype.so" \
-  -DALSA_INCLUDE_DIR="${HISTB_VENDOR_INCLUDE}" \
-  -DALSA_LIBRARY="${HISTB_VENDOR_LIB}/libasound.so" \
+  -DALSA_INCLUDE_DIR="${HISTB_ALSA_INCLUDE}" \
+  -DALSA_LIBRARY="${HISTB_ALSA_LIBRARY}" \
   -DOPENGLES_INCLUDE_DIR="${HISTB_VENDOR_INCLUDE}" \
   -DOPENGLES_gl_LIBRARY="${HISTB_VENDOR_LIB}/libGLESv1_CM.so"
 "${CMAKE_BIN}" --build "${ES_BUILD}" --parallel "${JOBS}"

@@ -15,12 +15,12 @@ if [ "${STATE_ROOT}" != /storage/ee ] && [ "${TEST_MODE}" != 1 ]; then
 fi
 if [ "${STATE_ROOT}" = /storage/ee ]; then
     [ -x /usr/bin/histb-storage-guard ] || {
-        echo "refusing rollback without the p9 storage identity guard" >&2
+        echo "refusing rollback without the root storage identity guard" >&2
         exit 1
     }
     HISTB_STORAGE_ROOT=/storage \
         /usr/bin/histb-storage-guard --require-marker || {
-        echo "refusing rollback outside the authenticated mmcblk0p9 root storage" >&2
+        echo "refusing rollback outside the authenticated root storage" >&2
         exit 1
     }
 fi

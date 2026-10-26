@@ -33,4 +33,20 @@ chmod 0700 "${HISTB_TARGET_ROOT}/etc/dropbear"
 
 cmp "${SOURCE}" "${HISTB_TARGET_ROOT}/usr/sbin/dropbear"
 [[ "$(readlink "${HISTB_TARGET_ROOT}/usr/bin/dropbearkey")" = ../sbin/dropbear ]]
+
+# Dropbear execs its SFTP subsystem helper from the absolute path compiled into
+# the binary.  The helper is staged in the rootfs overlay, but rootbox_compose
+# then runs the vendor strip over everything below /usr when
+# CFG_HI_ROOTFS_STRIP=y, which rewrites the pinned bytes.  Install it here,
+# after that strip pass, so the checksum that the image audit compares against
+# is still the checksum of the file that ends up in the image.
+if [[ "${HISTB_TARGET}" = mv200 ]]; then
+  SFTP_SERVER_SOURCE="${SCRIPT_DIR}/rootfs-overlay/usr/libexec/sftp-server"
+  "${SCRIPT_DIR}/check-sftp-server.sh" "${SFTP_SERVER_SOURCE}" >/dev/null
+  install -D -m 0755 "${SFTP_SERVER_SOURCE}" \
+    "${HISTB_TARGET_ROOT}/usr/libexec/sftp-server"
+  cmp "${SFTP_SERVER_SOURCE}" "${HISTB_TARGET_ROOT}/usr/libexec/sftp-server"
+  echo "Installed SFTP subsystem helper into BSP rootbox: $(sha256sum "${SFTP_SERVER_SOURCE}" | awk '{print $1}')"
+fi
+
 echo "Installed Dropbear into BSP rootbox: ${actual_sha}"

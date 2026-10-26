@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=env.sh
 source "${SCRIPT_DIR}/env.sh" >/dev/null
 
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${HISTB_EMUELEC_ROOT}" show -s --format=%ct HEAD)}"
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${HISTB_GIT_ROOT}" show -s --format=%ct HEAD)}"
 case "${SOURCE_DATE_EPOCH}" in *[!0-9]*|'')
   echo "invalid SOURCE_DATE_EPOCH: ${SOURCE_DATE_EPOCH}" >&2
   exit 1

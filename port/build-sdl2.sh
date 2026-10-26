@@ -13,7 +13,11 @@ SOURCE_PARENT="${HISTB_WORK_ROOT}/build/sdl2-${SDL_VERSION}-histb-source"
 SOURCE_DIR="${SOURCE_PARENT}/SDL2-${SDL_VERSION}"
 BUILD_DIR="${HISTB_WORK_ROOT}/build/sdl2-${SDL_VERSION}-histb-build"
 STAGE_ROOT="${HISTB_WORK_ROOT}/artifacts/overlay"
-PATCH_DIR="${HISTB_EMUELEC_ROOT}/packages/sx05re/tools/SDL2-git/patches/Amlogic"
+# Amlogic's Mali-enable patch, mirrored from the pinned EmuELEC checkout
+# (packages/sx05re/tools/SDL2-git/patches/Amlogic) so the port still builds
+# when the emuelec submodule has not been initialised.
+MALI_ENABLE_PATCH="${SCRIPT_DIR}/patches/SDL2-git-001-enable_mali.patch"
+MALI_ENABLE_PATCH_SHA256=300ba5e60ecfe878f27dc3ed93f07c6053585047577d3debbc13958883354570
 JOBS="${HISTB_JOBS:-4}"
 
 if [[ ! -f "${ARCHIVE}" ]]; then
@@ -21,9 +25,14 @@ if [[ ! -f "${ARCHIVE}" ]]; then
   echo "download https://www.libsdl.org/release/SDL2-${SDL_VERSION}.tar.gz there first" >&2
   exit 1
 fi
-
 printf '%s  %s\n' "${SDL_SHA256}" "${ARCHIVE}" | sha256sum --check --status || {
   echo "SDL archive checksum mismatch: ${ARCHIVE}" >&2
+  exit 1
+}
+
+printf '%s  %s\n' "${MALI_ENABLE_PATCH_SHA256}" "${MALI_ENABLE_PATCH}" |
+  sha256sum --check --status || {
+  echo "SDL Mali patch checksum mismatch: ${MALI_ENABLE_PATCH}" >&2
   exit 1
 }
 
@@ -36,7 +45,7 @@ done
 mkdir -p "${SOURCE_PARENT}" "${BUILD_DIR}" "${STAGE_ROOT}"
 tar -xzf "${ARCHIVE}" -C "${SOURCE_PARENT}"
 patch -d "${SOURCE_DIR}" -p1 --forward --batch \
-  < "${PATCH_DIR}/SDL2-git-001-enable_mali.patch"
+  < "${MALI_ENABLE_PATCH}"
 patch -d "${SOURCE_DIR}" -p1 --forward --batch \
   < "${SCRIPT_DIR}/patches/SDL2-git-HiSTB.patch"
 
@@ -44,12 +53,21 @@ cd "${BUILD_DIR}"
 
 export CPPFLAGS="${CPPFLAGS} -DEGL_API_FBDEV=1 -DEGL_API_UTGARD=1"
 export CFLAGS="${CFLAGS} -O2"
-export ALSA_CFLAGS="-I${HISTB_VENDOR_INCLUDE} -I${HISTB_VENDOR_INCLUDE}/alsa"
-export ALSA_LIBS="-L${HISTB_VENDOR_LIB} -lasound"
+ALSA_LIB_DIR="$(dirname "${HISTB_ALSA_LIBRARY}")"
+# SDL2 2.0.9 probes for <alsa/asoundlib.h> with the compiler's own CPPFLAGS and
+# then links with LDFLAGS; the ALSA_CFLAGS/ALSA_LIBS variables below only feed
+# the pkg-config style lookups, which are disabled (PKG_CONFIG=false).  Without
+# these explicit paths the probe fails, configure leaves ALSA out, and SDL2 is
+# built with no audio backend at all -- which surfaces on the target as
+# EmulationStation's "Audio target 'alsa' not available".
+export CPPFLAGS="${CPPFLAGS} -I${HISTB_ALSA_INCLUDE}"
+export LDFLAGS="${LDFLAGS} -L${ALSA_LIB_DIR} -Wl,-rpath-link,${ALSA_LIB_DIR}"
+export ALSA_CFLAGS="-I${HISTB_ALSA_INCLUDE} -I${HISTB_ALSA_INCLUDE}/alsa"
+export ALSA_LIBS="-L${ALSA_LIB_DIR} -lasound"
 export PKG_CONFIG=false
 
 "${SOURCE_DIR}/configure" \
-  --host=arm-histbv310-linux \
+  --host="${HISTB_HOST_TRIPLET}" \
   --prefix=/opt/emuelec \
   --enable-shared \
   --disable-static \

@@ -11,11 +11,40 @@ BUILD_PARENT="${HISTB_WORK_ROOT}/build/libretro-multicore"
 CORE_DIR="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec/lib/libretro"
 LICENSE_ROOT="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec/share/licenses/libretro-cores"
 CMAKE_BIN="${HISTB_WORK_ROOT}/host-tools/cmake-3.20.6-linux-x86_64/bin/cmake"
-PLATFORM="armv7-cortexa7-softfloat"
+PLATFORM="${HISTB_LIBRETRO_PLATFORM}"
+
+# Resolve the `platform=` value for one core.  Most cores accept the generic
+# per-target platform, but a few need their own value: gpsp, for example,
+# probes the build host when platform=unix and would then compile the x86
+# dynarec stub, which cannot be assembled for AArch64.  An empty per-core
+# variable means "use the target-wide platform", so the MV100 behaviour is
+# unchanged.
+core_platform()
+{
+  local name=$1 variable value
+  variable="HISTB_LIBRETRO_PLATFORM_$(printf '%s' "${name}" | tr '[:lower:]-' '[:upper:]_')"
+  value="${!variable:-}"
+  printf '%s\n' "${value:-${PLATFORM}}"
+}
 COMMON_CFLAGS="${HISTB_ARCH_FLAGS} -O3 -fPIC --sysroot=${HISTB_SYSROOT} -I${HISTB_VENDOR_INCLUDE}"
 COMMON_CXXFLAGS="${COMMON_CFLAGS} -fno-rtti -fno-exceptions"
 COMMON_LDFLAGS="--sysroot=${HISTB_SYSROOT} -L${HISTB_VENDOR_LIB} -Wl,-rpath-link,${HISTB_VENDOR_LIB}"
-HWCAP_CFLAGS="-DHWCAP_NEON=4096 -DHWCAP2_AES=1 -DHWCAP2_SHA1=4 -DHWCAP2_SHA2=8 -DHWCAP2_CRC32=16"
+HWCAP_CFLAGS="${HISTB_LIBRETRO_HWCAP_CFLAGS}"
+
+# MV100 needs no ARCH override (the core makefiles detect armv7 from the
+# compiler).  MV200 passes ARCH=aarch64 so cores that look at $(ARCH) pick the
+# 64-bit code paths instead of falling back to the build host's `uname -m`.
+LIBRETRO_ARCH_ARGS=()
+if [[ -n "${HISTB_LIBRETRO_MAKE_ARCH}" ]]; then
+  LIBRETRO_ARCH_ARGS+=(ARCH="${HISTB_LIBRETRO_MAKE_ARCH}")
+fi
+# mame2003-plus defaults ARCH from the build host when it is unset, so MV100
+# must keep pinning it to an empty value; MV200 passes its real ARCH instead.
+if [[ -n "${HISTB_LIBRETRO_MAKE_ARCH}" ]]; then
+  MAME_ARCH_ARGS=("${LIBRETRO_ARCH_ARGS[@]}")
+else
+  MAME_ARCH_ARGS=(ARCH=)
+fi
 
 prepare_source()
 {
@@ -129,7 +158,7 @@ FCEUMM_SOURCE="$(prepare_source fceumm \
   export CFLAGS="${COMMON_CFLAGS}" CXXFLAGS="${COMMON_CXXFLAGS}"
   export ASFLAGS="${HISTB_ARCH_FLAGS}" LDFLAGS="${COMMON_LDFLAGS}"
   make -C "${FCEUMM_SOURCE}" -f Makefile.libretro -j"${JOBS}" \
-    platform="${PLATFORM}" CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CXX}"
+    platform="$(core_platform fceumm)" "${LIBRETRO_ARCH_ARGS[@]}" CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CXX}"
 )
 stage_core "${FCEUMM_SOURCE}/fceumm_libretro.so" fceumm_libretro.so
 stage_licenses fceumm "${FCEUMM_SOURCE}"
@@ -143,7 +172,7 @@ GAMBATTE_SOURCE="$(prepare_source gambatte \
   export CFLAGS="${COMMON_CFLAGS}" CXXFLAGS="${COMMON_CXXFLAGS}"
   export LDFLAGS="${COMMON_LDFLAGS}"
   make -C "${GAMBATTE_SOURCE}" -f Makefile.libretro -j"${JOBS}" \
-    platform="${PLATFORM}" CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CXX}"
+    platform="$(core_platform gambatte)" "${LIBRETRO_ARCH_ARGS[@]}" CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CXX}"
 )
 stage_core "${GAMBATTE_SOURCE}/gambatte_libretro.so" gambatte_libretro.so
 stage_licenses gambatte "${GAMBATTE_SOURCE}"
@@ -153,10 +182,15 @@ GPSP_SOURCE="$(prepare_source gpsp \
   "${HISTB_WORK_ROOT}/cache/sources/gpsp-${GPSP_COMMIT}.tar.gz" \
   0b7833468c5fee9da7dcb433de0c11701fbb0734dba2c8b3630bd054d607e004 \
   "gpsp-${GPSP_COMMIT}")"
+# The pinned gpsp aarch64 backend spells the link register as `lr`, which only
+# the LLVM integrated assembler accepts.  binutils 2.25 (the MV200 toolchain)
+# rejects it, so rewrite the alias to the architectural name `x30`.
+patch -d "${GPSP_SOURCE}" -p1 --forward --batch \
+  < "${SCRIPT_DIR}/patches/gpsp-AArch64-lr-register-alias.patch"
 (
   export CFLAGS="${COMMON_CFLAGS}" CXXFLAGS="${COMMON_CXXFLAGS}"
   export ASFLAGS="${HISTB_ARCH_FLAGS}" LDFLAGS="${COMMON_LDFLAGS}"
-  make -C "${GPSP_SOURCE}" -j"${JOBS}" platform="${PLATFORM}" \
+  make -C "${GPSP_SOURCE}" -j"${JOBS}" platform="$(core_platform gpsp)" "${LIBRETRO_ARCH_ARGS[@]}" \
     CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CXX}"
 )
 stage_core "${GPSP_SOURCE}/gpsp_libretro.so" gpsp_libretro.so
@@ -171,7 +205,7 @@ patch -d "${MGBA_SOURCE}" -p1 --forward --batch \
   < "${SCRIPT_DIR}/patches/mGBA-GCC-Werror-Feature-Gate.patch"
 MGBA_BUILD="${MGBA_SOURCE}/build-histb-libretro"
 "${CMAKE_BIN}" -S "${MGBA_SOURCE}" -B "${MGBA_BUILD}" \
-  -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
+  -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR="${HISTB_LIBRETRO_PROCESSOR}" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER="${CC}" -DCMAKE_CXX_COMPILER="${CXX}" \
   -DCMAKE_AR="${AR}" -DCMAKE_STRIP="${STRIP}" \
@@ -220,7 +254,7 @@ patch -d "${PICODRIVE_SOURCE}" -p1 --forward --batch \
   export CXXFLAGS="${COMMON_CXXFLAGS} ${HWCAP_CFLAGS}"
   export ASFLAGS="${HISTB_ARCH_FLAGS}" LDFLAGS="${COMMON_LDFLAGS}"
   make -C "${PICODRIVE_SOURCE}" -f Makefile.libretro -j"${JOBS}" \
-    platform="${PLATFORM}" GIT_VERSION="${PICODRIVE_COMMIT}" \
+    platform="$(core_platform picodrive)" "${LIBRETRO_ARCH_ARGS[@]}" GIT_VERSION="${PICODRIVE_COMMIT}" \
     CC="${CC}" CXX="${CXX}" AR="${AR}" AS="${AS}" LD="${CC}"
 )
 stage_core "${PICODRIVE_SOURCE}/picodrive_libretro.so" picodrive_libretro.so
@@ -235,7 +269,7 @@ SNES_SOURCE="$(prepare_source snes9x2010 \
   export CFLAGS="${COMMON_CFLAGS}" CXXFLAGS="${COMMON_CXXFLAGS}"
   export ASFLAGS="${HISTB_ARCH_FLAGS}" LDFLAGS="${COMMON_LDFLAGS}"
   make -C "${SNES_SOURCE}" -f Makefile.libretro -j"${JOBS}" \
-    platform="${PLATFORM}" CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CXX}"
+    platform="$(core_platform snes9x2010)" "${LIBRETRO_ARCH_ARGS[@]}" CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CXX}"
 )
 stage_core "${SNES_SOURCE}/snes9x2010_libretro.so" snes9x2010_libretro.so
 stage_licenses snes9x2010 "${SNES_SOURCE}"
@@ -249,7 +283,7 @@ PCE_SOURCE="$(prepare_source beetle-pce-fast \
   export CFLAGS="${COMMON_CFLAGS}"
   export CXXFLAGS="${COMMON_CFLAGS} -fno-rtti"
   export LDFLAGS="${COMMON_LDFLAGS}"
-  make -C "${PCE_SOURCE}" -j"${JOBS}" platform="${PLATFORM}" HAVE_CHD=0 \
+  make -C "${PCE_SOURCE}" -j"${JOBS}" platform="$(core_platform beetle-pce-fast)" "${LIBRETRO_ARCH_ARGS[@]}" HAVE_CHD=0 \
     CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CXX}"
 )
 stage_core "${PCE_SOURCE}/mednafen_pce_fast_libretro.so" mednafen_pce_fast_libretro.so
@@ -262,11 +296,16 @@ PCSX_SOURCE="$(prepare_source pcsx-rearmed \
   "libretro-pcsx_rearmed-ba61a4f")"
 patch -d "${PCSX_SOURCE}" -p1 --forward --batch \
   < "${SCRIPT_DIR}/patches/PCSX-ReARMed-Reproducible-Build-Date.patch"
+# The pinned aarch64 dynarec backend uses the `lr` alias for the link
+# register, which binutils 2.25 (the MV200 toolchain) rejects.  Spell it as
+# x30 so the arm64 linkage assembles with the vendor assembler.
+patch -d "${PCSX_SOURCE}" -p1 --forward --batch \
+  < "${SCRIPT_DIR}/patches/PCSX-ReARMed-AArch64-lr-register-alias.patch"
 (
   export CFLAGS="${COMMON_CFLAGS}" CXXFLAGS="${COMMON_CXXFLAGS}"
   export ASFLAGS="${HISTB_ARCH_FLAGS}" LDFLAGS="${COMMON_LDFLAGS}"
   make -C "${PCSX_SOURCE}" -f Makefile.libretro -j"${JOBS}" \
-    platform="${PLATFORM}" GIT_VERSION="${PCSX_COMMIT}" \
+    platform="$(core_platform pcsx-rearmed)" "${LIBRETRO_ARCH_ARGS[@]}" GIT_VERSION="${PCSX_COMMIT}" \
     DYNAREC=ari64 BUILTIN_GPU=peops HAVE_CHD=0 WANT_ZLIB=1 \
     HAVE_PHYSICAL_CDROM=0 \
     CC="${CC}" CXX="${CXX}" CC_AS="${CC}" AR="${AR}" AS="${AS}" LD="${CC}"
@@ -284,7 +323,7 @@ FBNEO_SOURCE="$(prepare_source fbneo \
   export CXXFLAGS="${COMMON_CFLAGS} ${HWCAP_CFLAGS} -fno-rtti"
   export LDFLAGS="${COMMON_LDFLAGS}"
   make -C "${FBNEO_SOURCE}/src/burner/libretro" -j"${JOBS}" \
-    platform="${PLATFORM}" CC="${CC}" CXX="${CXX}" AR="${AR}" \
+    platform="$(core_platform fbneo)" "${LIBRETRO_ARCH_ARGS[@]}" CC="${CC}" CXX="${CXX}" AR="${AR}" \
     LD="${CXX}" NATIVE_CC=gcc
 )
 stage_core "${FBNEO_SOURCE}/src/burner/libretro/fbneo_libretro.so" fbneo_libretro.so
@@ -300,7 +339,7 @@ MAME_SOURCE="$(prepare_source mame2003-plus \
   export CFLAGS="${HISTB_ARCH_FLAGS} -O3 -fPIC --sysroot=${HISTB_SYSROOT}"
   export CXXFLAGS="${HISTB_ARCH_FLAGS} -O3 -fPIC --sysroot=${HISTB_SYSROOT} -fno-rtti -fno-exceptions"
   export LDFLAGS="${COMMON_LDFLAGS}"
-  make -C "${MAME_SOURCE}" -j"${JOBS}" platform="${PLATFORM}" ARCH= \
+  make -C "${MAME_SOURCE}" -j"${JOBS}" platform="$(core_platform mame2003-plus)" "${MAME_ARCH_ARGS[@]}" \
     CC="${CC}" CXX="${CXX}" AR="${AR}" LD="${CC}" NATIVE_CC=gcc
 )
 stage_core "${MAME_SOURCE}/mame2003_plus_libretro.so" mame2003_plus_libretro.so
