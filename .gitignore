@@ -37,3 +37,6 @@ known_hosts
 .vscode/
 __pycache__/
 *.pyc
+
+# Snow CLI session workspace (local only)
+/.snow/
