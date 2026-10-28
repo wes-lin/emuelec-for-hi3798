@@ -92,6 +92,14 @@ grep -Fq 'not_a_complete_disk_image=1' "${HISTB_DIR}/package-flash-image.sh"
 grep -Fq 'transport_raw_chunk_max_bytes=' "${HISTB_DIR}/package-flash-image.sh"
 grep -Fq 'EmulationStation-ControllerDB-HiSTB.patch' "${HISTB_DIR}/build-emulationstation.sh"
 grep -Fq 'HISTB_GAMECONTROLLERDB' "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+# EmulationStation idles into a five-minute screensaver by default, which on a
+# TV looks like a dead console.  The launcher seeds a 30 minute value and must
+# keep an existing user choice untouched.
+grep -Fq 'es_settings.cfg' "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+grep -Fq 'HISTB_SCREENSAVER_MS:-1800000' \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+grep -Fq "name=\"ScreenSaverTime\"" \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
 grep -Fq 'share/libretro' "${HISTB_DIR}/package-release.sh"
 grep -Fq 'rootfs_minimum_free_bytes' "${HISTB_DIR}/check-rootfs-image.sh"
 

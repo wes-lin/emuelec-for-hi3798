@@ -63,6 +63,36 @@ if [ ! -f "${ES_CONFIG}/es_input.cfg" ]; then
         "${ES_CONFIG}/es_input.cfg"
 fi
 
+# EmulationStation ships a five-minute idle screensaver (Settings.cpp:
+# ScreenSaverTime = 5*60*1000, ScreenSaverBehavior = dim).  On a TV that reads
+# as a dead console: after five minutes the frontend stops drawing and the
+# panel goes black until an input event arrives.  Seed a 30 minute timeout so a
+# forgotten console stays visible; HISTB_SCREENSAVER_MS overrides it (0 disables
+# the screen saver).  The key is only added when it is missing, so a value the
+# user picks in the settings menu is never overwritten.
+ES_SETTINGS=${ES_CONFIG}/es_settings.cfg
+SCREENSAVER_MS=${HISTB_SCREENSAVER_MS:-1800000}
+if ! grep -Fq 'name="ScreenSaverTime"' "${ES_SETTINGS}" 2>/dev/null; then
+    ES_SETTINGS_TMP=${ES_SETTINGS}.new.$$
+    trap 'rm -f -- "${ES_SETTINGS_TMP}"' EXIT HUP INT TERM
+    if [ -f "${ES_SETTINGS}" ] && grep -Fq '</config>' "${ES_SETTINGS}"; then
+        awk -v line="\t<int name=\"ScreenSaverTime\" value=\"${SCREENSAVER_MS}\" />" '
+            !inserted && /<\/config>/ { print line; inserted = 1 }
+            { print }
+        ' "${ES_SETTINGS}" >"${ES_SETTINGS_TMP}"
+    else
+        {
+            printf '%s\n' '<?xml version="1.0"?>'
+            printf '%s\n' '<config>'
+            printf '\t<int name="ScreenSaverTime" value="%s" />\n' "${SCREENSAVER_MS}"
+            printf '%s\n' '</config>'
+        } >"${ES_SETTINGS_TMP}"
+    fi
+    chmod 0644 "${ES_SETTINGS_TMP}"
+    mv -f "${ES_SETTINGS_TMP}" "${ES_SETTINGS}"
+    trap - EXIT HUP INT TERM
+fi
+
 # This EmulationStation revision discovers themes only below its writable
 # config directory (or /etc).  Keep a managed link pointed at the theme in the
 # selected built-in/A-B runtime so rollback also rolls the theme back.  Never
