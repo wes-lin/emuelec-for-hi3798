@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a USB-bootable disk image for Hi3798MV200 (HiSTBLinuxV100R005C00SPC060-2).
+# Build a USB-bootable disk image for Hi3798MV200 (HiSTBLinuxV100R005C00SPC060-4.4).
 #
 # Why this exists
 # ---------------

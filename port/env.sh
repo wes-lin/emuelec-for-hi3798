@@ -8,7 +8,7 @@
 #   mv200  Hi3798MV200, 64-bit AArch64,      seven-partition layout
 #
 # The MV100 profile is the historical, byte-for-byte behaviour of this port.
-# The MV200 profile follows HiSTBLinuxV100R005C00SPC060-2
+# The MV200 profile follows HiSTBLinuxV100R005C00SPC060-4.4
 # (configs/hi3798mv200/hi3798mv2dmo_hi3798mv200_cfg.mak and
 # configs/hi3798mv200/prebuilts/emmc_partitions.xml).
 

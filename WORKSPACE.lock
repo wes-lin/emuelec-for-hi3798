@@ -12,7 +12,7 @@ HISTB_SDK_COMMIT=fd20f78ab02934e71474dbb1d933c6ec911b01c9
 HISTB_SDK_CONFIG_REL=configs/hi3798mv100/hi3798mdmo1g_hi3798mv100_cfg.mak
 HISTB_SDK_CONFIG_SHA256=b73800e5ba039d9e8d67a1c10498e19d69efed24f8801e067ace1b212cdace95
 
-# MV200 profile: HiSTBLinuxV100R005C00SPC060-2
+# MV200 profile: HiSTBLinuxV100R005C00SPC060-4.4
 #   configs/hi3798mv200/hi3798mv2dmo_hi3798mv200_cfg.mak
 #   configs/hi3798mv200/prebuilts/emmc_partitions.xml
 HISTB_SDK_URL_MV200=https://github.com/07bug/HiSTBLinuxV100R005C00SPC060.git

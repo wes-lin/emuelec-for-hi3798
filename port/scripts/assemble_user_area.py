@@ -20,7 +20,7 @@ CHUNK_BYTES = 8 * MIB
 
 # Each profile mirrors the verified partition table of its own target.  The
 # MV100 recipe keeps the historical EC6108V9C nine-partition layout; the MV200
-# recipe follows HiSTBLinuxV100R005C00SPC060-2
+# recipe follows HiSTBLinuxV100R005C00SPC060-4.4
 # (configs/hi3798mv200/prebuilts/emmc_partitions.xml), whose trailing
 # "-（others)" area is not a partition image and is therefore not an input.
 LAYOUTS = {

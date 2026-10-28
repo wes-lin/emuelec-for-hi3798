@@ -9,7 +9,7 @@
 
 - **支持的盒子**：默认目标仍是已经实机验证的 EC6108V9C / Hi3798MV100、
   1 GiB 内存、九分区布局。另提供 `HISTB_TARGET=mv200` 目标配置，按
-  HiSTBLinuxV100R005C00SPC060-2 适配 Hi3798MV200（64 位 AArch64、七分区、
+  HiSTBLinuxV100R005C00SPC060-4.4 适配 Hi3798MV200（64 位 AArch64、七分区、
   p7 rootfs、436 MiB）；该目标尚未完成真机验收，其他芯片或分区布局不能
   直接套用。
 - **最后能生成什么**：一个可构建进 rootfs 分区（MV100 为 p9，MV200 为 p7）
@@ -55,7 +55,7 @@ HISTB_TARGET=mv200 ./build-flash-image.sh
 ```bash
 HISTB_TARGET=mv200 \
 HISTB_WORK_ROOT="$HOME/histb" \
-HISTB_SDK_ROOT="$HOME/histb/HiSTBLinuxV100R005C00SPC060-2" \
+HISTB_SDK_ROOT="$HOME/histb/HiSTBLinuxV100R005C00SPC060-4.4" \
 ./build-flash-image.sh
 ```
 

@@ -74,7 +74,7 @@ clone_locked_checkout() {
 
 # The SDK tree may be a submodule checkout, a plain git checkout at another
 # path (HISTB_SDK_ROOT), or an extracted release directory without git
-# metadata (for example HiSTBLinuxV100R005C00SPC060-2).  Only the board
+# metadata (for example HiSTBLinuxV100R005C00SPC060-4.4).  Only the board
 # configuration checksum is required for the build to be reproducible.
 prepare_sdk_checkout() {
   if [[ -d "${SDK_ROOT}/.git" ]]; then

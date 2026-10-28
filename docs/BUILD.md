@@ -388,7 +388,7 @@ export HISTB_TARGET=mv200
 | rootfs 分区      | `p9`（`/dev/mmcblk0p9`）       | `p7`（`/dev/mmcblk0p7`）          |
 | data/cadata 分区 | `p13`（仅防误用）              | 无（`HISTB_DATA_DEVICE=none`）    |
 | rootfs 大小      | 6846 MiB                       | 436 MiB                           |
-| 参考 SDK         | `HiSTBLinuxV100R005C00SPC050`  | `HiSTBLinuxV100R005C00SPC060-2`   |
+| 参考 SDK         | `HiSTBLinuxV100R005C00SPC050`  | `HiSTBLinuxV100R005C00SPC060-4.4`   |
 | alsa-lib         | 使用厂商预置                   | 由 `build-alsa.sh` 自建 64 位版本 |
 
 > 表中的 `data/cadata` 指厂商分区表里的 `cadata`（MV100 参考布局中为 p13，通常
@@ -402,14 +402,14 @@ export HISTB_TARGET=mv200
 `artifacts/`，避免不同 ABI 的产物混在一起。
 
 如果本机已经有解压好的参考 SDK（例如
-`$HOME/histb/HiSTBLinuxV100R005C00SPC060-2`），不必等脚本重新克隆，可以直接
+`$HOME/histb/HiSTBLinuxV100R005C00SPC060-4.4`），不必等脚本重新克隆，可以直接
 指定。SDK 树必须放在 `HISTB_WORK_ROOT` 之内，`port/env.sh` 会拒绝工作根之外的
 SDK、工具链或输出路径：
 
 ```bash
 export HISTB_TARGET=mv200
 export HISTB_WORK_ROOT="$HOME/histb"
-export HISTB_SDK_ROOT="$HISTB_WORK_ROOT/HiSTBLinuxV100R005C00SPC060-2"
+export HISTB_SDK_ROOT="$HISTB_WORK_ROOT/HiSTBLinuxV100R005C00SPC060-4.4"
 ./easy-build.sh --setup-only      # 只校验配置，不编译
 ```
 
