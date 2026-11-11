@@ -34,16 +34,20 @@ def main():
     systems = ET.parse(args.config).getroot().findall("system")
     expected = {
         "nes": "fceumm", "snes": "snes9x2010", "gb": "gambatte",
-        "gba": "gpsp", "gba-mgba": "mgba", "megadrive": "picodrive",
+        "gba-mgba": "mgba", "nds": "melonds", "megadrive": "picodrive",
         "pce": "mednafen_pce_fast", "psx": "pcsx_rearmed",
         "arcade": "mame2003_plus", "fbneo": "fbneo",
-        "mame": "mame2003_plus", "pgm2": "fbneo", "diagnostics": None,
+        "mame": "mame2003_plus", "pgm": "fbneo", "pgm2": "fbneo",
+        "famicom": "fceumm",
+        "diagnostics": None,
         "tf-nes": "fceumm", "tf-snes": "snes9x2010",
-        "tf-gb": "gambatte", "tf-gba": "gpsp", "tf-gba-mgba": "mgba",
+        "tf-gb": "gambatte", "tf-gba-mgba": "mgba",
+        "tf-nds": "melonds",
         "tf-megadrive": "picodrive",
         "tf-pce": "mednafen_pce_fast", "tf-psx": "pcsx_rearmed",
         "tf-arcade": "mame2003_plus", "tf-fbneo": "fbneo",
-        "tf-mame": "mame2003_plus", "tf-pgm2": "fbneo",
+        "tf-mame": "mame2003_plus", "tf-pgm": "fbneo",
+        "tf-pgm2": "fbneo",
         "tf-nesh": "fceumm", "tf-famicom": "fceumm",
     }
     if {node.findtext("name") for node in systems} != set(expected):

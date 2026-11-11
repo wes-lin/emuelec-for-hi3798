@@ -43,6 +43,7 @@ EmuELEC/
 │   ├── arcade/
 │   ├── fbneo/
 │   ├── mame/
+│   ├── pgm/
 │   ├── pgm2/
 │   ├── nesh/
 │   └── famicom/
@@ -57,7 +58,7 @@ EmuELEC/
 
 不要把商业 ROM 或版权不明 BIOS 提交到 Git。PSX 的 `.cue` 文件必须正确引用
 同目录中的数据轨文件；`arcade`/`mame` 的 ROM 集要与 MAME 2003-Plus 兼容，
-`fbneo`/`pgm2` 的 ROM 集要与本配方固定的 FinalBurn Neo 版本兼容。
+`fbneo`/`pgm`/`pgm2` 的 ROM 集要与本配方固定的 FinalBurn Neo 版本兼容。
 
 建议把卷标设置为 `EMUELEC`。也可以在目标系统的
 `/etc/default/histb-tf-storage` 中设置：

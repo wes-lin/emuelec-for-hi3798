@@ -17,7 +17,7 @@ fi
 STORAGE_ROOT=${HISTB_STORAGE_ROOT:-/storage}
 HOME_ROOT=${STORAGE_ROOT}/ee/config
 case "$1" in
-    fceumm|gambatte|gpsp|mgba|picodrive|snes9x2010|mednafen_pce_fast|pcsx_rearmed|fbneo|mame2003_plus)
+    fceumm|gambatte|gpsp|mgba|melonds|picodrive|snes9x2010|mednafen_pce_fast|pcsx_rearmed|fbneo|mame2003_plus)
         [ "$#" -ge 2 ] || {
             echo "ROM argument is missing for core: $1" >&2
             exit 2
@@ -33,6 +33,98 @@ case "$1" in
         shift
         ;;
 esac
+
+# ---------------------------------------------------------------------------
+# Single-instance guard (P0-1)
+#
+# EmulationStation can hand a second launch request to this script while a
+# game is still running (double activation, a stale runcommand job, or an ES
+# restart racing the previous session).  The MV200 AIAO PCM is exclusive: a
+# second RetroArch opens the same card, the driver rejects the duplicate
+# SndOpCreate, and the user is left with a black screen and
+# "ALSA write failed (unrecoverable): Input/output error" in the log.
+# Serialize launches on an flock(2)-ed lock file.  The kernel drops the lock
+# when the holder exits, so a crashed session never leaves a stale lock
+# behind and no PID bookkeeping is needed.
+if command -v flock >/dev/null 2>&1; then
+    LOCK_FILE=/var/run/histb-retroarch.lock
+    LOCK_WAIT=${HISTB_RETROARCH_LOCK_WAIT:-10}
+    case "${LOCK_WAIT}" in
+        ''|*[!0-9]*) LOCK_WAIT=10 ;;
+    esac
+    # Open in append mode: a losing waiter must not truncate the holder's PID
+    # out of the file.  flock() is taken on the inode, so the open mode is
+    # irrelevant to the exclusion itself.
+    if ! exec 9>>"${LOCK_FILE}"; then
+        echo "warning: cannot open ${LOCK_FILE}; single-instance guard disabled" >&2
+    else
+        # BusyBox flock has no -w option, so wait by polling the non-blocking
+        # form: each iteration releases nothing and keeps fd 9 open either way.
+        waited=0
+        while ! flock -n 9; do
+            if [ "${waited}" -ge "${LOCK_WAIT}" ]; then
+                holder=$(cat "${LOCK_FILE}" 2>/dev/null || true)
+                echo "A game session is already running; refusing to start a second instance." >&2
+                if [ -n "${holder}" ]; then
+                    echo "Active launcher pid: ${holder}." >&2
+                fi
+                echo "Wait for the running game to exit before launching another one." >&2
+                exit 3
+            fi
+            sleep 1
+            waited=$((waited + 1))
+        done
+        # We own the lock now, so a truncating write is safe and keeps the file
+        # to a single line for the diagnostics above.
+        printf '%s\n' "$$" >"${LOCK_FILE}" || true
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# Audio handover guard (P0-2)
+#
+# The MV200 AIAO PCM exposes exactly one playback substream, so only a single
+# process can own the card at a time.  EmulationStation keeps it open for the
+# menu sounds and closes it right before handing a game over to this script,
+# which is why a launch from the frontend always finds it free.  Two cases
+# still collide with that single substream: an SSH/manual launch while the
+# frontend sits in its menus, and a session that left the card open after a
+# crash.  In both cases RetroArch's blocking snd_pcm_open() sleeps in
+# uninterruptible D-state and the user only sees a black screen.
+#
+# Wait briefly for a clean handover.  If the card is still owned elsewhere,
+# start the game with the null audio driver: it is silent but playable, which
+# is far better than a hang that needs a power cycle.
+AUDIO_DRIVER=alsa
+AUDIO_STATUS=/proc/asound/card0/pcm0p/sub0/status
+AUDIO_WAIT=${HISTB_AUDIO_WAIT:-8}
+case "${AUDIO_WAIT}" in
+    ''|*[!0-9]*) AUDIO_WAIT=8 ;;
+esac
+audio_owned_elsewhere()
+{
+    # The status node only exists while the PCM is open; it reads "closed"
+    # once the last owner released the substream.
+    [ -r "${AUDIO_STATUS}" ] || return 1
+    head -n 1 "${AUDIO_STATUS}" 2>/dev/null | grep -q 'closed' && return 1
+    return 0
+}
+if audio_owned_elsewhere; then
+    waited=0
+    while audio_owned_elsewhere; do
+        if [ "${waited}" -ge "${AUDIO_WAIT}" ]; then
+            echo "warning: the audio card is still owned by another process;" \
+                "starting ${CORE} with the null audio driver (no sound)" >&2
+            echo "warning: exit the frontend game session or wait for" \
+                "/dev/snd/pcmC0D0p to be released to get sound back" >&2
+            AUDIO_DRIVER=null
+            break
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+fi
+
 CORE_FILE=${RUNTIME_ROOT}/lib/libretro/${CORE}_libretro.so
 CORE_SOURCE=builtin
 TF_STATE=/var/run/histb-tf-storage.env
@@ -100,8 +192,32 @@ RUNTIME_CONFIG=${HOME_ROOT}/retroarch-histb-runtime.cfg
     printf 'content_video_history_path = "%s/playlists/content_video_history.lpl"\n' "${STORAGE_ROOT}"
     printf 'content_image_history_path = "%s/playlists/content_image_history.lpl"\n' "${STORAGE_ROOT}"
     printf 'content_favorites_path = "%s/playlists/content_favorites.lpl"\n' "${STORAGE_ROOT}"
+    printf 'audio_driver = "%s"\n' "${AUDIO_DRIVER}"
 } >"${RUNTIME_CONFIG}.new"
 mv -f "${RUNTIME_CONFIG}.new" "${RUNTIME_CONFIG}"
+
+# Seed per-core RetroArch defaults on first use.  /storage is user data that
+# survives upgrades, so only missing files are copied and user edits win.
+# melonDS has no usable GL renderer on the MV200 GPU (Mali-450 is GLES 2.0
+# while the core's GL path needs GL 3.1/GLES 3.0), so it runs the software
+# renderer; the threaded software renderer plus RetroArch threaded video keeps
+# the tested DS title at full speed (~57-61 fps, 0 dropped frames over 30 s).
+CORE_CONFIG_NAME=
+case "${CORE}" in
+    melonds) CORE_CONFIG_NAME=melonDS ;;
+esac
+if [ -n "${CORE_CONFIG_NAME}" ]; then
+    CORE_DEFAULTS=${RUNTIME_ROOT}/etc/retroarch-core-defaults/${CORE_CONFIG_NAME}
+    CORE_CONFIG_DIR=${HOME_ROOT}/.config/retroarch/config/${CORE_CONFIG_NAME}
+    if [ -d "${CORE_DEFAULTS}" ]; then
+        mkdir -p "${CORE_CONFIG_DIR}"
+        for defaults_file in "${CORE_DEFAULTS}"/*; do
+            [ -f "${defaults_file}" ] || continue
+            defaults_dest=${CORE_CONFIG_DIR}/$(basename "${defaults_file}")
+            [ -e "${defaults_dest}" ] || cp -f "${defaults_file}" "${defaults_dest}"
+        done
+    fi
+fi
 
 export HISTB_EE_ROOT=${RUNTIME_ROOT}
 export HISTB_STORAGE_ROOT=${STORAGE_ROOT}

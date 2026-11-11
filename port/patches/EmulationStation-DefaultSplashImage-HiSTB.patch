@@ -1,0 +1,16 @@
+diff --git a/es-core/src/Splash.h b/es-core/src/Splash.h
+--- a/es-core/src/Splash.h
++++ b/es-core/src/Splash.h
+@@ -10,7 +10,11 @@
+ #if WIN32
+ #define DEFAULT_SPLASH_IMAGE ":/splash.svg"
+ #define OLD_SPLASH_LAYOUT true
+-#elifdef _ENABLEEMUELEC
++// GCC 5.1 (the HiSTB AArch64 toolchain) does not understand the C++23
++// `#elifdef` directive: it silently skips the branch, so an EmuELEC build
++// fell back to the generic `:/logo.png` instead of the bundled EmuELEC
++// splash.  Spell the same condition with plain `#elif defined()`.
++#elif defined(_ENABLEEMUELEC)
+ #define DEFAULT_SPLASH_IMAGE ":/splash_emuelec.svg"
+ #define OLD_SPLASH_LAYOUT true
+ #else

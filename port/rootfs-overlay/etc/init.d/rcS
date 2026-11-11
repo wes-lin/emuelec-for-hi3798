@@ -1,0 +1,26 @@
+#!/bin/sh
+
+# Mount fs accroding to /etc/fstab
+mount -a
+
+LDCONFIG=$(type -p ldconfig)
+if [ -f "${LDCONFIG}" ]; then
+    ${LDCONFIG} -C /tmp/ld.so.cache
+fi
+
+# Run the Sxx init scripts in lexical order.
+#
+# The vendor loop is `/etc/init.d/S[0-9][0-9]*`, which also matches editor and
+# packaging backups such as S01udev.bak or S05histb-resize-root.bak.  Those
+# files are executable by nature (they are copies of init scripts) and are
+# happily executed on a real boot.  A stale S01udev.bak re-enabled udev-167,
+# whose workers cannot be reaped on 6.12 and fork-bombed the board until the
+# load average passed 250.  Only real, executable init scripts may run.
+for initscript in /etc/init.d/S[0-9][0-9]*; do
+    case "${initscript}" in
+        *.bak|*.orig|*.rej|*.save|*.disabled|*~) continue ;;
+    esac
+    [ -f "${initscript}" ] || continue
+    [ -x "${initscript}" ] || continue
+    "${initscript}"
+done

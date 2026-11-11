@@ -55,9 +55,10 @@ marker=$(conf_value marker) || {
     echo "root storage identity lacks marker: ${IDENTITY}" >&2
     exit 1
 }
-# Optional second root device.  The USB boot image uses /dev/sda2 as its root
-# while the eMMC profile keeps ${root_device}; both are the same rootfs image,
-# so the guard accepts either name but still refuses every other device.
+# Optional second and third root devices.  The USB boot image uses /dev/sda2 as
+# its root while the eMMC profile keeps ${root_device}; an SD/TF card boots the
+# same image with /dev/mmcblk1p2 as root.  All names refer to the same rootfs
+# image, so the guard accepts any of them but still refuses every other device.
 usb_root_device=$(awk -F= '
     $1 == "usb_root_device" { value = $2; count++ }
     END { if (count != 1 || value == "") exit 1; print value }
@@ -67,6 +68,18 @@ case "${usb_root_device}" in
     sd[a-z][0-9]*) ;;
     *)
         echo "root storage identity has an unexpected usb device: ${usb_root_device}" >&2
+        exit 1
+        ;;
+esac
+tf_root_device=$(awk -F= '
+    $1 == "tf_root_device" { value = $2; count++ }
+    END { if (count != 1 || value == "") exit 1; print value }
+' "${IDENTITY}" 2>/dev/null) || tf_root_device=
+case "${tf_root_device}" in
+    "") ;;
+    mmcblk[0-9]p[0-9]*) ;;
+    *)
+        echo "root storage identity has an unexpected TF device: ${tf_root_device}" >&2
         exit 1
         ;;
 esac
@@ -119,10 +132,14 @@ uevent=/sys/dev/block/${root_devid}/uevent
 }
 if ! grep -qx "DEVNAME=${root_device}" "${uevent}"; then
     if [ -z "${usb_root_device}" ] || ! grep -qx "DEVNAME=${usb_root_device}" "${uevent}"; then
-        echo "root filesystem is not the authenticated ${root_device} partition" >&2
-        [ -z "${usb_root_device}" ] || \
-            echo "and does not match the USB root device ${usb_root_device}" >&2
-        exit 1
+        if [ -z "${tf_root_device}" ] || ! grep -qx "DEVNAME=${tf_root_device}" "${uevent}"; then
+            echo "root filesystem is not the authenticated ${root_device} partition" >&2
+            [ -z "${usb_root_device}" ] || \
+                echo "and does not match the USB root device ${usb_root_device}" >&2
+            [ -z "${tf_root_device}" ] || \
+                echo "and does not match the TF root device ${tf_root_device}" >&2
+            exit 1
+        fi
     fi
 fi
 grep -qx "${marker}" "${IDENTITY_ETC}/${marker}" 2>/dev/null || {

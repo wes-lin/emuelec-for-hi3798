@@ -189,6 +189,9 @@ case "${HISTB_TARGET}" in
     HISTB_SDK_TARGET_CONFIG_REL=sdk-configs/hi3798mv200/hi3798mv2dmo_hi3798mv200_64bit_cfg.mak
     HISTB_SDK_TARGET_CONFIG_SHA256=341eda7399afb4e5e7809bc5a9f91922fc85bcbc4599c0b8e769d6cd486d1cf1
     HISTB_SDK_EMMC_PARTITIONS_SHA256=18c08f06afa18369b9886a7c4367c8ddd845b2cd35aecbf5286a6a222721bf31
+    # 4.4 bootargs reserve MMZ with mmz=ddr,...; the 6.12 device tree reserves
+    # it instead, so that profile installs a different file (see below).
+    HISTB_SDK_EMMC_BOOTARGS_REL=sdk-configs/hi3798mv200/emmc_bootargs.txt
     HISTB_SDK_EMMC_BOOTARGS_SHA256=7615d702dd5fa39226ff7c2e5ebc509c277b8a3a0ae87fe057de54bd4202b64e
     # SPC060-2 rootbox.mak differs from SPC050 (extra CFG_HI_ROOTFS_STRIP
     # block), so MV200 keeps its own target-owned patch.
@@ -206,10 +209,44 @@ case "${HISTB_TARGET}" in
     ;;
 esac
 
+# Kernel series -----------------------------------------------------------
+# The MV200 port can keep the vendor SPC060 4.4 kernel (historical default) or
+# boot the ported 6.12 kernel.  MV100 has no 6.12 kernel, DTS or driver
+# support, so that combination is rejected instead of silently shipping a
+# mismatched kernel/module pair.  Selecting 6.12 also changes the expected
+# module release, because /kmod/load must insert modules built by that kernel.
+export HISTB_KERNEL_SERIES="${HISTB_KERNEL_SERIES:-4.4}"
+case "${HISTB_KERNEL_SERIES}" in
+  4.4)
+    HISTB_KERNEL_612=0
+    ;;
+  6.12)
+    if [[ "${HISTB_TARGET}" != mv200 ]]; then
+      echo "HISTB_KERNEL_SERIES=6.12 requires HISTB_TARGET=mv200 (current: ${HISTB_TARGET})" >&2
+      return 1
+    fi
+    HISTB_KERNEL_612=1
+    # Release string embedded in the kernel image and in every shipped .ko
+    # vermagic.  LOCALVERSION is what the kernel makefile appends to 6.12.0.
+    HISTB_KERNEL_612_RELEASE="${HISTB_KERNEL_612_RELEASE:-6.12.0-20261106}"
+    HISTB_KERNEL_612_LOCALVERSION="${HISTB_KERNEL_612_LOCALVERSION:--20261106}"
+    HISTB_KMOD_EXPECTED_KERNEL="${HISTB_KERNEL_612_RELEASE}"
+    # The 6.12 device tree reserves the MMZ window, so bootargs must not pass
+    # the 4.4 mmz=ddr,... parameter (the kernel would print it as unknown).
+    HISTB_SDK_EMMC_BOOTARGS_REL=sdk-configs/hi3798mv200/emmc_bootargs-6.12.txt
+    HISTB_SDK_EMMC_BOOTARGS_SHA256=65133de6210f5d0eb001e2acc0ae31bd6195b9d0484adde1d511802168d6b793
+    ;;
+  *)
+    echo "unsupported HISTB_KERNEL_SERIES: ${HISTB_KERNEL_SERIES} (expected 4.4 or 6.12)" >&2
+    return 1
+    ;;
+esac
+
 export HISTB_SOC HISTB_BOARD HISTB_TARGET HISTB_TARGET_ID
+export HISTB_KERNEL_SERIES HISTB_KERNEL_612
 export HISTB_SDK_CONFIG_REL HISTB_SDK_CONFIG_SHA256 HISTB_SDK_ROOTFS_DEFAULT_MIB
 export HISTB_SDK_TARGET_CONFIG_REL HISTB_SDK_TARGET_CONFIG_SHA256
-export HISTB_SDK_EMMC_PARTITIONS_SHA256 HISTB_SDK_EMMC_BOOTARGS_SHA256
+export HISTB_SDK_EMMC_PARTITIONS_SHA256 HISTB_SDK_EMMC_BOOTARGS_REL HISTB_SDK_EMMC_BOOTARGS_SHA256
 export HISTB_SDK_ROOTBOX_PATCH_REL HISTB_SDK_ROOTBOX_PATCH_SHA256
 export HISTB_TOOLCHAIN_NAME HISTB_HOST_TRIPLET HISTB_ARCH_FLAGS
 export HISTB_CMAKE_SYSTEM_PROCESSOR HISTB_EXPECTED_ELF_CLASS HISTB_EXPECTED_ELF_MACHINE
@@ -224,9 +261,53 @@ export HISTB_DATA_DEVICE
 export HISTB_ROOTFS_SIZE_MIB HISTB_ROOTFS_LOGICAL_SIZE HISTB_ROOTFS_MIN_FREE_BYTES
 export HISTB_DISK_LAYOUT HISTB_DISK_TOTAL_MIB HISTB_FLASH_TARGET_DESCRIPTION
 
+# Runtime branding ---------------------------------------------------------
+# Bundled EmulationStation theme.  The pinned upstream theme is Alekfull-NX and
+# it is the only theme staged into the runtime payload.  Staging, packaging,
+# image audit, tests and the launcher consume HISTB_THEME_NAME instead of
+# repeating the literal, so a differently branded build only has to set it.
+# It must stay one path component: it is interpolated into rm -rf targets and
+# verified image paths.
+export HISTB_THEME_NAME="${HISTB_THEME_NAME:-Alekfull-NX}"
+case "${HISTB_THEME_NAME}" in
+  ""|*/*|.|..)
+    echo "HISTB_THEME_NAME must be a single path component: ${HISTB_THEME_NAME}" >&2
+    return 1
+    ;;
+esac
+
+# Pin the theme archive and the es_systems.cfg theme names here so staging,
+# packaging, the image audit and the tests cannot drift apart.  Every listed
+# system name must resolve to assets/logos2/<name>.png and
+# assets/arts/<name>.jpg inside the installed theme; arcade, fbneo and mame
+# are intentionally distinct so each gets an independent cover.
+export HISTB_THEME_COMMIT="9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f"
+export HISTB_THEME_ARCHIVE_NAME="Alekfull-NX-${HISTB_THEME_COMMIT}.tar.gz"
+export HISTB_THEME_SOURCE_SHA256="a649ca0fe13529e911a7dc5d53c495811cdcb9fb036451da1ac0c11e776ecb7a"
+export HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx arcade fbneo mame pgm ports"
+
 export HISTB_OUT_ROOT="$(readlink -m "${HISTB_OUT_ROOT:-${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}/out/${HISTB_SOC}/${HISTB_BOARD}}")"
 export HISTB_SDK_ROOT="$(readlink -m "${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}")"
 export HISTB_TOOLCHAIN_ROOT="$(readlink -m "${HISTB_TOOLCHAIN_ROOT:-${HISTB_SDK_ROOT}/tools/linux/toolchains/${HISTB_TOOLCHAIN_NAME}}")"
+
+# 6.12 kernel artifacts.  They are built from the ported kernel sources in the
+# 6.12 SDK tree, but must stay outside the vendor 4.4 output tree so an SDK
+# rebuild cannot silently replace a matching kernel with a 4.4 one.  The /kmod
+# tree shipped in the rootfs comes from HISTB_KERNEL_612_KMOD, and the eMMC/USB
+# kernel image comes from HISTB_KERNEL_612_IMAGE.
+if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+  export HISTB_KERNEL_612_SDK="$(readlink -m "${HISTB_KERNEL_612_SDK:-${HISTB_SDK_ROOT}}")"
+  export HISTB_KERNEL_612_WORK="$(readlink -m "${HISTB_KERNEL_612_WORK:-${HISTB_WORK_ROOT}/build/kernel-612}")"
+  export HISTB_KERNEL_612_IMAGE="${HISTB_KERNEL_612_WORK}/hi_kernel.bin"
+  export HISTB_KERNEL_612_UIMAGE="${HISTB_KERNEL_612_WORK}/uImage"
+  export HISTB_KERNEL_612_IMAGE_BIN="${HISTB_KERNEL_612_WORK}/Image"
+  export HISTB_KERNEL_612_DTB="${HISTB_KERNEL_612_WORK}/hi3798mv200-hisielec.dtb"
+  export HISTB_KERNEL_612_KMOD="${HISTB_KERNEL_612_WORK}/kmod"
+  # Package/manifest name, so a release cannot mix 4.4 and 6.12 artifacts.
+  export HISTB_KERNEL_IMAGE="${HISTB_KERNEL_612_IMAGE}"
+  export HISTB_KMOD_DIR="${HISTB_KERNEL_612_KMOD}"
+fi
+
 for HISTB_SCOPED_PATH in \
     "${HISTB_EMUELEC_ROOT}" "${HISTB_SDK_ROOT}" \
     "${HISTB_OUT_ROOT}" "${HISTB_TOOLCHAIN_ROOT}"; do

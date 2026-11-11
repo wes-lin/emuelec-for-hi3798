@@ -19,13 +19,21 @@ CONTROLLER_DB_COMMIT="af76f5b56a180aabf3553a8b2b1c0bb7022a3274"
 CONTROLLER_DB_ARCHIVE="${HISTB_WORK_ROOT}/cache/sources/SDL_GameControllerDB-${CONTROLLER_DB_COMMIT}.tar.gz"
 CONTROLLER_DB_SHA256="b3fd72a383bf03077164ee4619d56836f91458e1df8a1675e1489b8396c74e8f"
 CONTROLLER_DB_WORK="${HISTB_WORK_ROOT}/build/SDL_GameControllerDB"
-THEME_COMMIT="62509737c2f732b81ce7bf37f6c4c3b82dafae28"
-THEME_ARCHIVE="${HISTB_WORK_ROOT}/cache/sources/es-theme-EmuELEC-carbon-${THEME_COMMIT}.tar.gz"
-THEME_SHA256="214bb1bb7245caa1a31cf6c28ffebb8c0bce24fd3b656890a5e9ea2428bdf97e"
-THEME_WORK="${HISTB_WORK_ROOT}/build/es-theme-EmuELEC-carbon"
-THEME_DEST="${OVERLAY}/share/emulationstation/themes/HiSTB-EmuELEC-carbon"
+# The bundled theme is pinned in env.sh so the staging gate, the package gate,
+# the image audit and the tests cannot drift apart.  Upstream also ships 720p
+# and 540p art sets plus two extra system-view variants; this port drops them
+# because the 436 MiB rootfs has no budget for the duplicate art, and repoints
+# the "detailed" gamelist view at the base 1080p art instead.  The change is
+# recorded in the staged HISTB-CHANGES.txt, as the theme licence requires.
+THEME_ARCHIVE="${HISTB_WORK_ROOT}/cache/sources/${HISTB_THEME_ARCHIVE_NAME}"
+THEME_SHA256="${HISTB_THEME_SOURCE_SHA256}"
+THEME_WORK="${HISTB_WORK_ROOT}/build/es-theme-Alekfull-NX"
+THEME_SOURCE_NAME="Alekfull-NX-${HISTB_THEME_COMMIT}"
+# Installed theme directory name comes from env.sh so the package gate and the
+# image audit always inspect the very same path this script created.
+THEME_DEST="${OVERLAY}/share/emulationstation/themes/${HISTB_THEME_NAME}"
 CORE_NAMES=(
-  fceumm gambatte gpsp mgba picodrive snes9x2010 mednafen_pce_fast
+  fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
 
@@ -116,19 +124,19 @@ awk '
 }
 
 [[ -f "${THEME_ARCHIVE}" ]] || {
-  echo "missing pinned EmuELEC Carbon theme archive: ${THEME_ARCHIVE}" >&2
+  echo "missing pinned EmulationStation theme archive: ${THEME_ARCHIVE}" >&2
   exit 1
 }
 printf '%s  %s\n' "${THEME_SHA256}" "${THEME_ARCHIVE}" |
   sha256sum --check --status || {
-    echo "EmuELEC Carbon theme checksum mismatch" >&2
+    echo "EmulationStation theme checksum mismatch" >&2
     exit 1
   }
-if ! tar -tzf "${THEME_ARCHIVE}" | awk -v prefix="es-theme-EmuELEC-carbon-${THEME_COMMIT}/" '
+if ! tar -tzf "${THEME_ARCHIVE}" | awk -v prefix="${THEME_SOURCE_NAME}/" '
   index($0, prefix) != 1 || $0 ~ /(^|\/)\.\.($|\/)/ { bad=1 }
   END { exit bad ? 1 : 0 }
 '; then
-  echo "EmuELEC Carbon theme archive contains an unsafe path" >&2
+  echo "EmulationStation theme archive contains an unsafe path" >&2
   exit 1
 fi
 case "${THEME_WORK}" in
@@ -137,13 +145,62 @@ case "${THEME_WORK}" in
 esac
 mkdir -p "${THEME_WORK}"
 tar -xzf "${THEME_ARCHIVE}" -C "${THEME_WORK}"
-THEME_SOURCE="${THEME_WORK}/es-theme-EmuELEC-carbon-${THEME_COMMIT}"
-for theme_system in nes snes gb gba megadrive pcengine psx mame ports; do
-  [[ -f "${THEME_SOURCE}/${theme_system}/theme.xml" ]] || {
-    echo "compatible Carbon theme is missing ${theme_system}/theme.xml" >&2
-    exit 1
-  }
+THEME_SOURCE="${THEME_WORK}/${THEME_SOURCE_NAME}"
+[[ -f "${THEME_SOURCE}/theme.xml" ]] || {
+  echo "theme archive is missing its top-level theme.xml" >&2
+  exit 1
+}
+# Every <theme> name used by es_systems.cfg must resolve to an independent
+# logo and background; arcade/fbneo/mame deliberately map to different assets.
+for theme_system in ${HISTB_THEME_SYSTEMS}; do
+  for theme_asset in "assets/logos2/${theme_system}.png" \
+                     "assets/arts/${theme_system}.jpg"; do
+    [[ -f "${THEME_SOURCE}/${theme_asset}" ]] || {
+      echo "theme is missing ${theme_asset} (system ${theme_system})" >&2
+      exit 1
+    }
+  done
 done
+# Shrink the payload and keep the "detailed" gamelist view functional: upstream
+# points that view at the 540p art set, which this port does not ship.
+grep -Fq './assets/arts/540p/${system.theme}.jpg' "${THEME_SOURCE}/theme.xml" || {
+  echo "unexpected theme.xml layout: detailed view 540p path not found" >&2
+  exit 1
+}
+sed -i 's|\./assets/arts/540p/\${system\.theme}\.jpg|./assets/arts/${system.theme}.jpg|' \
+  "${THEME_SOURCE}/theme.xml"
+if grep -Fq './assets/arts/540p/' "${THEME_SOURCE}/theme.xml"; then
+  echo "theme.xml still references the removed 540p art set" >&2
+  exit 1
+fi
+rm -rf -- "${THEME_SOURCE}/assets/arts/540p" \
+          "${THEME_SOURCE}/assets/arts/720p" \
+          "${THEME_SOURCE}/systemview/hd.xml" \
+          "${THEME_SOURCE}/systemview/540p.xml"
+# EmulationStation prefers a theme-provided splash.xml over its built-in
+# DEFAULT_SPLASH_IMAGE.  Drop the theme splash so the EmuELEC-branded
+# bin/resources/splash_emuelec.svg is used; gamesplash.xml (the in-game
+# loading screen) is intentionally kept.
+rm -f -- "${THEME_SOURCE}/splash.xml"
+if [[ -e "${THEME_SOURCE}/splash.xml" ]]; then
+  echo "failed to remove the theme splash.xml override" >&2
+  exit 1
+fi
+cat >"${THEME_SOURCE}/HISTB-CHANGES.txt" <<'EOF'
+HiSTB port changes to the upstream Alekfull-NX theme
+====================================================
+Upstream: https://github.com/fagnerpc/Alekfull-NX
+Pinned commit: 9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f
+
+- Removed the unused assets/arts/720p and assets/arts/540p art sets, and the
+  unreferenced systemview/hd.xml and systemview/540p.xml variants.
+- Repointed the "detailed" gamelist view in theme.xml from
+  ./assets/arts/540p/${system.theme}.jpg to ./assets/arts/${system.theme}.jpg.
+- Removed splash.xml so EmulationStation shows the built-in EmuELEC splash
+  screen (bin/resources/splash_emuelec.svg) instead of the theme splash art.
+  gamesplash.xml is kept for the in-game loading screen.
+Everything else, including the upstream readme.txt licence, is unmodified.
+EOF
 
 install -d "${OVERLAY}/bin" "${OVERLAY}/etc/emulationstation" \
   "${OVERLAY}/share/emulationstation/diagnostics" \
@@ -164,6 +221,9 @@ install -m 0755 "${RUNTIME_SOURCE}/bin/run-retroarch.sh" \
   "${OVERLAY}/bin/run-retroarch.sh"
 install -m 0644 "${SCRIPT_DIR}/retroarch-histb.cfg" \
   "${OVERLAY}/etc/retroarch.cfg"
+install -d "${OVERLAY}/etc/retroarch-core-defaults"
+cp -a "${RUNTIME_SOURCE}/etc/retroarch-core-defaults/." \
+  "${OVERLAY}/etc/retroarch-core-defaults/"
 install -m 0644 "${RUNTIME_SOURCE}/etc/emulationstation/es_systems.cfg" \
   "${OVERLAY}/etc/emulationstation/es_systems.cfg"
 install -m 0644 "${RUNTIME_SOURCE}/etc/emulationstation/es_input.cfg" \
@@ -174,11 +234,15 @@ install -m 0644 "${CONTROLLER_DB_SOURCE}/LICENSE" \
   "${OVERLAY}/share/licenses/SDL_GameControllerDB/LICENSE"
 install -m 0755 "${RUNTIME_SOURCE}/share/emulationstation/diagnostics/"*.sh \
   "${OVERLAY}/share/emulationstation/diagnostics/"
-case "${THEME_DEST}" in
-  "${OVERLAY}/share/emulationstation/themes/"*) rm -rf -- "${THEME_DEST}" ;;
-  *) echo "unsafe staged theme path: ${THEME_DEST}" >&2; exit 1 ;;
+# The staging tree carries exactly one bundled theme.  Wipe the whole themes
+# directory rather than only THEME_DEST, so renaming HISTB_THEME_NAME cannot
+# leave the previous directory behind in an incremental rebuild.
+THEME_ROOT_DIR="${OVERLAY}/share/emulationstation/themes"
+case "${THEME_ROOT_DIR}" in
+  "${OVERLAY}/share/emulationstation/themes") rm -rf -- "${THEME_ROOT_DIR}" ;;
+  *) echo "unsafe staged theme root: ${THEME_ROOT_DIR}" >&2; exit 1 ;;
 esac
-install -d "$(dirname "${THEME_DEST}")"
+install -d "${THEME_ROOT_DIR}"
 cp -a "${THEME_SOURCE}" "${THEME_DEST}"
 install -m 0755 "${EGL_ARTIFACTS}/histb-egl-smoke" \
   "${OVERLAY}/bin/histb-egl-smoke"
@@ -226,16 +290,16 @@ for binary in \
     "${OVERLAY}/bin/histb-sdl2-smoke" \
     "${OVERLAY}/bin/histb-egl-smoke" \
     "${OVERLAY}/bin/histb-egl-gles1-smoke"; do
-  "${SCRIPT_DIR}/check-elf-abi.sh" "${binary}"
+  "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${binary}"
 done
 
 for core in "${CORE_NAMES[@]}"; do
-  "${SCRIPT_DIR}/check-elf-abi.sh" \
+  "${SCRIPT_DIR}/checks/check-elf-abi.sh" \
     "${OVERLAY}/lib/libretro/${core}_libretro.so"
 done
 
 while IFS= read -r library; do
-  "${SCRIPT_DIR}/check-elf-abi.sh" "${library}"
+  "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${library}"
 done < <(find "${OVERLAY}/lib" -maxdepth 1 -type f \
   \( -name 'libSDL2-2.0.so*' -o -name 'libSDL2_mixer*.so*' \
      -o -name 'libogg.so*' -o -name 'libvorbis*.so*' \
@@ -271,7 +335,18 @@ mednafen_pce_fast=2f623abd033257b969370b73d9da982dcb0c3fdd
 pcsx_rearmed=ba61a4fdee1f789e8012f205f1b63826667644fa
 fbneo=26f11fa9e43227a04953e20e8c7e4bf322cd53cb
 mame2003_plus=21256d24120b04916c5197d95b757635ca880fd9
+melonds=66b5d2634cd0a79030562811e6e05f5532f800ba
 sdl_gamecontrollerdb=af76f5b56a180aabf3553a8b2b1c0bb7022a3274
 EOF
+{
+  printf 'kernel_series=%s\n' "${HISTB_KERNEL_SERIES}"
+  if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+    printf 'kernel_release=%s\n' "${HISTB_KERNEL_612_RELEASE}"
+    if [[ -f "${HISTB_KERNEL_612_IMAGE}" ]]; then
+      printf 'kernel_image_sha256=%s\n' \
+        "$(sha256sum "${HISTB_KERNEL_612_IMAGE}" | awk '{print $1}')"
+    fi
+  fi
+} >>"${OVERLAY}/BUILD-INFO"
 
 echo "Runtime launchers and minimum configuration staged at ${OVERLAY}"

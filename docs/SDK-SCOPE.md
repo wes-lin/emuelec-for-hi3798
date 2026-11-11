@@ -29,3 +29,23 @@ Bootstrap verifies the exact SDK commit and config SHA-256 first, and the
 integration step verifies every installed config and patch SHA-256 before
 touching the SDK tree. Build scripts create ordinary files only and never
 access or flash a device.
+
+## 6.12 kernel series
+
+The MV200 target can build against a second, side-by-side SDK tree containing
+the ported `linux-6.12.y` kernel
+(`HiSTBLinuxV100R005C00SPC060-6.12`). It is selected with
+`HISTB_KERNEL_SERIES=6.12` plus `HISTB_SDK_ROOT` pointing at that tree; the
+default remains `4.4` with the pinned submodule, and MV100 rejects `6.12`.
+
+With `6.12` the integration step installs `emmc_bootargs-6.12.txt` (the device
+tree reserves MMZ, so no `mmz=` argument), and the pipeline builds
+`hi_kernel.bin` from `source/kernel/linux-6.12.y`. Kernel and module outputs
+stay under `${HISTB_WORK_ROOT}/build/kernel-612/`, outside the vendor `out/`
+tree, so an SDK rebuild cannot silently substitute a 4.4 kernel for a matched
+6.12 pair. The kernel release and module vermagic are audited before the
+modules are copied into `/kmod`.
+
+The 6.12 SDK tree is not part of the pinned submodule and is not downloaded by
+this project's bootstrap; place it inside `HISTB_WORK_ROOT` yourself and do not
+commit its output, generated images or vendor binaries here.

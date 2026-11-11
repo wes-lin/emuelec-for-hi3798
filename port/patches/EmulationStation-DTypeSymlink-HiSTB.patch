@@ -1,0 +1,59 @@
+--- a/es-core/src/utils/FileSystemUtil.cpp
++++ b/es-core/src/utils/FileSystemUtil.cpp
+@@ -92,16 +92,33 @@
+ 			{
+ 				exists = true;
+ 				hidden = (getFileName(name)[0] == '.');
+-				directory = (entry->d_type == 4); // DT_DIR;
+-				isSymLink = (entry->d_type == 10); // DT_LNK;
++				directory = (entry->d_type == DT_DIR); // DT_DIR;
++				isSymLink = (entry->d_type == DT_LNK); // DT_LNK;
++
++				// d_type only describes the symlink itself, not its target.  Follow
++				// the link so a symlinked theme/rom directory is still recognised as
++				// a directory (a fresh /storage creates the managed theme link at
++				// boot, and this ES revision otherwise skips it).
++				if (entry->d_type == DT_UNKNOWN || entry->d_type == DT_LNK)
++				{
++					struct stat64 info;
++					if (stat64(name.c_str(), &info) == 0)
++						directory = S_ISDIR(info.st_mode);
++				}
+ 			}
+ 
+-			FileCache(dirent* entry, bool _hidden)
++			FileCache(dirent* entry, bool _hidden, const std::string& name = std::string())
+ 			{
+ 				exists = true;
+ 				hidden = _hidden;
+-				directory = (entry->d_type == 4); // DT_DIR;
+-				isSymLink = (entry->d_type == 10); // DT_LNK;
++				directory = (entry->d_type == DT_DIR); // DT_DIR;
++				isSymLink = (entry->d_type == DT_LNK); // DT_LNK;
++				if (!name.empty() && (entry->d_type == DT_UNKNOWN || entry->d_type == DT_LNK))
++				{
++					struct stat64 info;
++					if (stat64(name.c_str(), &info) == 0)
++						directory = S_ISDIR(info.st_mode);
++				}
+ 			}
+ #endif
+ 
+@@ -355,9 +372,15 @@
+ 							FileInfo fi;
+ 							fi.path = fullName;
+ 							fi.hidden = Utils::FileSystem::isHidden(fullName);
+-							fi.directory = (entry->d_type == 4); // DT_DIR;
++							fi.directory = (entry->d_type == DT_DIR); // DT_DIR;
++							if (entry->d_type == DT_UNKNOWN || entry->d_type == DT_LNK)
++							{
++								struct stat64 info;
++								if (stat64(fullName.c_str(), &info) == 0)
++									fi.directory = S_ISDIR(info.st_mode);
++							}
+ 
+-							FileCache::add(fullName, FileCache(entry, fi.hidden));
++							FileCache::add(fullName, FileCache(entry, fi.hidden, fullName));
+ 
+ 							//DT_LNK
+ 							contentList.push_back(fi);

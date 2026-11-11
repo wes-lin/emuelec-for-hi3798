@@ -28,7 +28,7 @@ esac
 CORE_DIR="${TREE}/EmuELEC/cores"
 CONFIG_DIR="${TREE}/EmuELEC/config"
 CORE_NAMES=(
-  fceumm gambatte gpsp mgba picodrive snes9x2010 mednafen_pce_fast
+  fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
 

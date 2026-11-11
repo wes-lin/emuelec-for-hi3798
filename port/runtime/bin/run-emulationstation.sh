@@ -29,10 +29,11 @@ mkdir -p "${ES_CONFIG}" "${STATE_ROOT}/logs" "${STATE_ROOT}/diagnostics" \
     "${STORAGE_ROOT}/.config/emuelec/BGM" \
     "${STORAGE_ROOT}/roms/nes" "${STORAGE_ROOT}/roms/snes" \
     "${STORAGE_ROOT}/roms/gb" "${STORAGE_ROOT}/roms/gba" \
+    "${STORAGE_ROOT}/roms/nds" \
     "${STORAGE_ROOT}/roms/megadrive" "${STORAGE_ROOT}/roms/pce" \
     "${STORAGE_ROOT}/roms/psx" "${STORAGE_ROOT}/roms/arcade" \
     "${STORAGE_ROOT}/roms/fbneo" "${STORAGE_ROOT}/roms/mame" \
-    "${STORAGE_ROOT}/roms/pgm2" \
+    "${STORAGE_ROOT}/roms/pgm" "${STORAGE_ROOT}/roms/pgm2" \
     "${STORAGE_ROOT}/roms/bios" \
     "${STORAGE_ROOT}/roms/BGM" "${STORAGE_ROOT}/roms/bezels" \
     "${STORAGE_ROOT}/roms/mplayer" \
@@ -94,22 +95,91 @@ if ! grep -Fq 'name="ScreenSaverTime"' "${ES_SETTINGS}" 2>/dev/null; then
 fi
 
 # This EmulationStation revision discovers themes only below its writable
-# config directory (or /etc).  Keep a managed link pointed at the theme in the
-# selected built-in/A-B runtime so rollback also rolls the theme back.  Never
-# replace a user-created real directory at the managed path.
-THEME_SOURCE=${RUNTIME_ROOT}/share/emulationstation/themes/HiSTB-EmuELEC-carbon
+# config directory (or /etc).  Expose every theme shipped in the selected
+# built-in/A-B runtime as a managed link there, so rollback also rolls the
+# theme back.  Never replace a user-created real directory at the managed path.
+THEME_RUNTIME=${RUNTIME_ROOT}/share/emulationstation/themes
 THEME_ROOT=${ES_CONFIG}/themes
-THEME_LINK=${THEME_ROOT}/HiSTB-EmuELEC-carbon
-if [ -f "${THEME_SOURCE}/nes/theme.xml" ]; then
+if [ -d "${THEME_RUNTIME}" ]; then
     mkdir -p "${THEME_ROOT}"
-    if [ -L "${THEME_LINK}" ]; then
-        THEME_LINK_NEW=${THEME_LINK}.new.$$
-        trap 'rm -f -- "${THEME_LINK_NEW}"' EXIT HUP INT TERM
-        ln -s "${THEME_SOURCE}" "${THEME_LINK_NEW}"
-        mv -f "${THEME_LINK_NEW}" "${THEME_LINK}"
-        trap - EXIT HUP INT TERM
-    elif [ ! -e "${THEME_LINK}" ]; then
-        ln -s "${THEME_SOURCE}" "${THEME_LINK}"
+    # Drop managed links whose runtime target disappeared, for example after the
+    # bundled theme was renamed.  Real directories are user data and stay put.
+    for theme_link in "${THEME_ROOT}"/*; do
+        [ -L "${theme_link}" ] || continue
+        [ -e "${theme_link}" ] || rm -f -- "${theme_link}"
+    done
+    for theme_dir in "${THEME_RUNTIME}"/*/; do
+        theme_dir=${theme_dir%/}
+        [ -f "${theme_dir}/theme.xml" ] || continue
+        theme_name=${theme_dir##*/}
+        theme_link=${THEME_ROOT}/${theme_name}
+        if [ -L "${theme_link}" ]; then
+            # Never mv(1) over the managed link: mv dereferences a destination
+            # that is a symlink to a directory.  Replace the link in place and
+            # never fail the launch if the runtime payload is read-only.
+            if [ "$(readlink "${theme_link}")" != "${theme_dir}" ]; then
+                if ! { rm -f -- "${theme_link}" && ln -s "${theme_dir}" "${theme_link}"; }; then
+                    echo "warning: could not update theme link ${theme_link}" >&2
+                fi
+            fi
+        elif [ ! -e "${theme_link}" ]; then
+            if ! ln -s "${theme_dir}" "${theme_link}"; then
+                echo "warning: could not create theme link ${theme_link}" >&2
+            fi
+        fi
+    done
+fi
+
+# EmulationStation remembers the selected theme in es_settings.cfg.  A fresh
+# settings file has no ThemeSet yet, and an upgraded image can still name the
+# theme this payload replaced.  When exactly one theme is installed, seed (or
+# repair) ThemeSet from it so the frontend never starts with an empty or stale
+# theme name.  With several themes installed the user's choice is preserved.
+if [ -d "${THEME_ROOT}" ]; then
+    AVAILABLE_THEMES=
+    AVAILABLE_THEME_COUNT=0
+    for theme_dir in "${THEME_ROOT}"/*/; do
+        [ -f "${theme_dir}theme.xml" ] || continue
+        theme_dir=${theme_dir%/}
+        AVAILABLE_THEMES=${theme_dir##*/}
+        AVAILABLE_THEME_COUNT=$((AVAILABLE_THEME_COUNT + 1))
+    done
+    if [ "${AVAILABLE_THEME_COUNT}" -eq 1 ]; then
+        CURRENT_THEME=
+        if [ -f "${ES_SETTINGS}" ]; then
+            CURRENT_THEME=$(sed -n 's/.*name="ThemeSet"[^>]*value="\([^"]*\)".*/\1/p' \
+                "${ES_SETTINGS}" | sed -n '1p')
+        fi
+        if [ "${CURRENT_THEME}" != "${AVAILABLE_THEMES}" ]; then
+            ES_SETTINGS_TMP=${ES_SETTINGS}.new.$$
+            trap 'rm -f -- "${ES_SETTINGS_TMP}"' EXIT HUP INT TERM
+            if [ -f "${ES_SETTINGS}" ] && grep -Fq '</config>' "${ES_SETTINGS}"; then
+                awk -v theme="${AVAILABLE_THEMES}" '
+                    /name="ThemeSet"/ {
+                        if (!written) {
+                            printf "\t<string name=\"ThemeSet\" value=\"%s\" />\n", theme
+                            written = 1
+                        }
+                        next
+                    }
+                    /<\/config>/ && !written {
+                        printf "\t<string name=\"ThemeSet\" value=\"%s\" />\n", theme
+                        written = 1
+                    }
+                    { print }
+                ' "${ES_SETTINGS}" >"${ES_SETTINGS_TMP}"
+            else
+                {
+                    printf '%s\n' '<?xml version="1.0"?>'
+                    printf '%s\n' '<config>'
+                    printf '\t<string name="ThemeSet" value="%s" />\n' "${AVAILABLE_THEMES}"
+                    printf '%s\n' '</config>'
+                } >"${ES_SETTINGS_TMP}"
+            fi
+            chmod 0644 "${ES_SETTINGS_TMP}"
+            mv -f "${ES_SETTINGS_TMP}" "${ES_SETTINGS}"
+            trap - EXIT HUP INT TERM
+        fi
     fi
 fi
 
@@ -147,7 +217,16 @@ case "${HISTB_GAMECONTROLLERDB}" in
 esac
 echo "HiSTB controller database source=${CONTROLLER_DB_SOURCE} path=${HISTB_GAMECONTROLLERDB}" >&2
 
+# ES splash is enabled by default; set HISTB_ES_SPLASH=0 (or no/off/false)
+# to start EmulationStation with --no-splash.
+ES_SPLASH_ARGS=
+case "${HISTB_ES_SPLASH:-1}" in
+    0|no|off|false|NO|OFF|FALSE) ES_SPLASH_ARGS=--no-splash ;;
+esac
+
 cd "${RUNTIME_ROOT}/bin"
+# ES_SPLASH_ARGS is intentionally unquoted: empty means "no extra argument".
+# shellcheck disable=SC2086
 exec "${RUNTIME_ROOT}/bin/histb-runtime-exec" "${RUNTIME_ROOT}" \
     "${RUNTIME_ROOT}/bin/emulationstation" \
-    --home "${HOME_ROOT}" --no-splash --log-path "${STATE_ROOT}/logs" "$@"
+    --home "${HOME_ROOT}" ${ES_SPLASH_ARGS} --log-path "${STATE_ROOT}/logs" "$@"

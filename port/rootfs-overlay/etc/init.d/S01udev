@@ -1,0 +1,22 @@
+#!/bin/sh
+
+# udev-167 (from the vendor SDK) does not work correctly on the 6.12 kernel:
+# every queued event forks a worker that is never recycled, and the workers
+# spin in a poll loop.  A single boot can pile up hundreds of them and push
+# the load average past 250, which makes EmulationStation unusable.
+#
+# /dev is completely populated by devtmpfs (CONFIG_DEVTMPFS) and EmuELEC's
+# SDL2 is built with --disable-libudev, so udevd is not needed by the
+# frontend.  Keep it disabled unless the marker /etc/udev-enabled exists.
+
+mkdir -p /dev/pts /dev/.udev
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+
+# fbcon is detached from the primary framebuffer in S94histb-fbcon.  It cannot
+# be done here: hi_fb.ko is loaded later by S90modules, so no "frame buffer
+# device" vtcon exists yet and the write would silently be a no-op.
+
+[ -e /etc/udev-enabled ] || exit 0
+
+udevd --daemon
+udevadm trigger

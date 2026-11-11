@@ -99,6 +99,7 @@ EmuELEC/
 │   ├── arcade/
 │   ├── fbneo/
 │   ├── mame/
+│   ├── pgm/
 │   ├── pgm2/
 │   ├── nesh/
 │   └── famicom/
@@ -200,18 +201,19 @@ ext4 后运行 `./easy-build.sh`；引导脚本会根据 `WORKSPACE.lock` 自动
 
 首次构建直接运行 `./easy-build.sh` 或 `./build-flash-image.sh`。完整流程会从
 `SOURCES.lock` 下载并校验固定源码，并使用所选目标的 BSP 工具链重新构建
-10 个核心：MV100 为 32 位 ARMv7 EABI5 softfp，MV200 为 AArch64 LP64；
+11 个核心：MV100 为 32 位 ARMv7 EABI5 softfp，MV200 为 AArch64 LP64；
 不会把 S905 镜像中的不兼容核心混入。SNES 只构建 Snes9x 2010，不构建
-Snes9x 2005。MV200 下 gpsp 与 pcsx_rearmed 的 64 位后端需要把 `lr` 汇编别名
-改写为 `x30`（binutils 2.25 的限制），对应补丁位于 `port/patches/`，构建时自动
-应用；10 个核心均已实测可在 MV200 下编译并通过 ABI 检查。
+Snes9x 2005；NDS 使用 melonDS（`melonds_libretro.so`）。MV200 下 gpsp 与
+pcsx_rearmed 的 64 位后端需要把 `lr` 汇编别名改写为 `x30`（binutils 2.25 的
+限制），对应补丁位于 `port/patches/`，构建时自动应用；11 个核心均已实测可在
+MV200 下编译并通过 ABI 检查。
 
 已经成功完成过一次完整 SDK 构建后，可以只重建核心和 TF 包：
 
 ```bash
-HISTB_JOBS=4 ./emuelec/tools/histb/build-libretro-cores.sh
+HISTB_JOBS=4 ./emuelec/tools/histb/components/build-libretro-cores.sh
 ./emuelec/tools/histb/stage-runtime.sh
-./emuelec/tools/histb/package-tf-card.sh
+./emuelec/tools/histb/packaging/package-tf-card.sh
 ```
 
 每个核心在进入包前都必须通过目标 ABI（MV100：32 位 ARM、EABI5、softfp；MV200：
@@ -321,17 +323,36 @@ emuelec-for-hi3798mv100/
 
 ### 构建过程和目标平台
 
-完整入口先构建厂商 SDK，再执行移植层 14 个阶段：SDK 集成、Dropbear、
-alsa-lib（仅当厂商树缺少 64 位 libasound）、GLES2、GLES1、SDL2、RetroArch、
-10 个核心、EmulationStation、运行时暂存与 TF 成品打包、rootbox 合成、
-rootfs ext4、镜像规范化，以及 ABI/依赖/发布内容审计。任一阶段失败都会停止，
-不会把半成品报告为成功。
+移植层脚本已按组件构建、SDK 集成、镜像工具、封装和校验分目录，具体入口见
+[port/README.md](port/README.md)。`port/` 顶层只保留环境与流程调度脚本。
+
+完整入口先构建厂商 SDK，再执行移植层 18 个阶段：SDK 集成、内核镜像、
+bootargs、内核模块暂存、Dropbear、alsa-lib（仅当厂商树缺少 64 位 libasound）、
+GLES2、GLES1、SDL2、RetroArch、11 个核心、EmulationStation、运行时暂存与
+TF 成品打包、rootbox 合成、rootfs ext4、镜像规范化，以及 ABI/依赖/发布内容
+审计；MV200 还会额外生成 USB 启动盘镜像。任一阶段失败都会停止，不会把半成品
+报告为成功。
 
 MV100 目标是 ARMv7 EABI5 softfp、Cortex-A7、VFPv3-D16，动态加载器为
 `/lib/ld-linux.so.3`；MV200 目标是 AArch64 LP64、ARMv8-A，动态加载器为
 `/lib/ld-linux-aarch64.so.1`，厂商库位于 `/usr/lib64`。两者都使用厂商
 Mali-450 fbdev EGL/GLES，不是 X11、Wayland、DRM 或 Mesa；声音走
 ALSA → HDMI。
+
+MV200 还可以在内核系列之间切换（MV100 只有 4.4）：
+
+```bash
+export HISTB_TARGET=mv200
+export HISTB_KERNEL_SERIES=6.12          # 默认 4.4，保持历史行为
+export HISTB_WORK_ROOT="$HOME/histb"
+export HISTB_SDK_ROOT="$HISTB_WORK_ROOT/HiSTBLinuxV100R005C00SPC060-6.12"
+./easy-build.sh
+```
+
+选择 `6.12` 后，流水线会从 SDK 的 `linux-6.12.y` 源码树重建无内建 initramfs
+的内核、暂存并校验 vermagic 匹配的驱动模块、重新生成不含 `mmz=` 的
+`bootargs.bin`，并让 rootfs 内的 `/kmod` 与 6.12 内核严格配对。细节见
+`docs/BUILD.md` 7.3.2；切换内核系列后建议清掉旧的 `build/` 与 `artifacts/`。
 
 已有完整 SDK 输出时可跳过最耗时的 SDK 重建，但仍会验证固定版本：
 
@@ -361,6 +382,17 @@ HISTB_SKIP_SDK_BUILD=1 ./scripts/build-workspace.sh
 核心更新后必须重新做源码哈希、目标 ABI、依赖、rootfs、可复现构建和
 真机画面/声音/输入/退出验证；没有对应测试 ROM 的平台不能从装载测试推断游戏兼容性。
 
+### 内置主题与独立封面
+
+镜像只内置 **Alekfull-NX** 主题（固定提交、归档名和 SHA-256 见
+`port/env.sh` 的 `HISTB_THEME_*` 变量）。`es_systems.cfg` 把 arcade、fbneo、
+mame 映射到三个不同的 `<theme>` 名，因此这三个系统各有独立封面，不再共用
+MAME 图标。主题解包、540p/720p 资源裁剪和发布门禁由
+`port/stage-runtime.sh`、`port/packaging/package-release.sh` 与
+`port/checks/check-rootfs-image.sh` 共同完成；启动脚本会在只有一个内置主题时自动把
+`ThemeSet` 写入 `es_settings.cfg`。细节见
+[docs/BUILD.md 9.6](docs/BUILD.md#96-内置主题alekfull-nx-与独立系统封面)。
+
 ### 网络与开发登录
 
 公开构建默认启用 `eth0` DHCP 和 Dropbear SSH，开发账号为
@@ -384,7 +416,7 @@ export HISTB_ROOT_PASSWORD_HASH='!'
 块设备，也不刷机。MV100 使用九分区布局：
 
 ```bash
-python3 port/scripts/assemble_user_area.py --target mv100 \
+python3 port/images/assemble_user_area.py --target mv100 \
   --p1 p1.raw --p2 p2.raw --p3 p3.raw --p4 p4.raw --p5 p5.raw \
   --p6 p6.raw --p7 p7.raw --p8 p8.raw --p9 p9.raw \
   --output EC6108V9C-user-area.raw
@@ -393,7 +425,7 @@ python3 port/scripts/assemble_user_area.py --target mv100 \
 MV200 使用参考 SDK 的七分区布局（末尾的 `-(others)` 区域不是分区镜像）：
 
 ```bash
-python3 port/scripts/assemble_user_area.py --target mv200 \
+python3 port/images/assemble_user_area.py --target mv200 \
   --p1 p1.raw --p2 p2.raw --p3 p3.raw --p4 p4.raw --p5 p5.raw \
   --p6 p6.raw --p7 p7.raw \
   --output Hi3798MV200-user-area.raw

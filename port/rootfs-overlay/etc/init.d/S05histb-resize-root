@@ -1,0 +1,21 @@
+#!/bin/sh
+# EmuELEC BusyBox-init wrapper for the shared rootfs resize core.
+#
+# EmuELEC has no systemd, so rcS invokes this once during boot.  The real
+# logic (eMMC / TF / USB detection, MBR + BLKPG growth, resize2fs) lives in
+# /usr/sbin/histb-resize-root and is shared with Debian.
+#
+# rcS mounts /proc, /sys and /dev before running S-scripts, and this file is
+# named S05 so it runs after S00devs/S01udev but before the network and
+# application services.
+case "$1" in
+    start|"")
+        # BusyBox init mounts the root filesystem read-only (the image fstab
+        # has no root entry).  EmuELEC needs a writable /storage even when the
+        # image is already expanded, so remount before the resize core runs.
+        mount -o remount,rw / 2>/dev/null || true
+        /usr/sbin/histb-resize-root
+        ;;
+    stop|restart|reload)
+        ;;
+esac

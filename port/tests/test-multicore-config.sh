@@ -7,24 +7,24 @@ HISTB_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=../env.sh
 source "${HISTB_DIR}/env.sh" >/dev/null
 CORE_NAMES=(
-  fceumm gambatte gpsp mgba picodrive snes9x2010
+  fceumm gambatte gpsp mgba melonds picodrive snes9x2010
   mednafen_pce_fast pcsx_rearmed fbneo mame2003_plus
 )
 
-bash -n "${HISTB_DIR}/build-libretro-cores.sh" \
-  "${HISTB_DIR}/build-retroarch.sh" \
+bash -n "${HISTB_DIR}/components/build-libretro-cores.sh" \
+  "${HISTB_DIR}/components/build-retroarch.sh" \
   "${HISTB_DIR}/stage-runtime.sh" \
-  "${HISTB_DIR}/package-tf-card.sh" \
-  "${HISTB_DIR}/package-flash-image.sh" \
-  "${HISTB_DIR}/package-release.sh" \
-  "${HISTB_DIR}/check-rootfs-image.sh"
+  "${HISTB_DIR}/packaging/package-tf-card.sh" \
+  "${HISTB_DIR}/packaging/package-flash-image.sh" \
+  "${HISTB_DIR}/packaging/package-release.sh" \
+  "${HISTB_DIR}/checks/check-rootfs-image.sh"
 sh -n "${HISTB_DIR}/runtime/bin/run-retroarch.sh" \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh" \
   "${HISTB_DIR}/runtime/bin/histb-sync-es-systems" \
   "${HISTB_DIR}/runtime/bin/histb-controller-db-select" \
   "${HISTB_DIR}/runtime/bin/emuelec-utils"
 sh -n "${HISTB_DIR}/rootfs-overlay/emuelec/scripts/emuelec-utils"
-python3 - "${HISTB_DIR}/split-android-sparse-raw-chunks.py" <<'PY'
+python3 - "${HISTB_DIR}/images/split-android-sparse-raw-chunks.py" <<'PY'
 import pathlib
 import sys
 compile(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"), sys.argv[1], "exec")
@@ -32,9 +32,9 @@ PY
 
 for core in "${CORE_NAMES[@]}"; do
   grep -Fq "${core}" "${HISTB_DIR}/stage-runtime.sh"
-  grep -Fq "${core}" "${HISTB_DIR}/package-release.sh"
-  grep -Fq "${core}" "${HISTB_DIR}/package-tf-card.sh"
-  grep -Fq "${core}" "${HISTB_DIR}/check-rootfs-image.sh"
+  grep -Fq "${core}" "${HISTB_DIR}/packaging/package-release.sh"
+  grep -Fq "${core}" "${HISTB_DIR}/packaging/package-tf-card.sh"
+  grep -Fq "${core}" "${HISTB_DIR}/checks/check-rootfs-image.sh"
   grep -Fq "${core}" "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
 done
 
@@ -60,7 +60,7 @@ for binary in "${RETROARCH_BINARY}" "${PCSX_BINARY}"; do
   fi
 done
 for core in "${CORE_NAMES[@]}"; do
-  grep -Fq "${core}_libretro.so" "${HISTB_DIR}/build-libretro-cores.sh"
+  grep -Fq "${core}_libretro.so" "${HISTB_DIR}/components/build-libretro-cores.sh"
 done
 
 grep -Fxq 'input_driver = "sdl2"' "${HISTB_DIR}/retroarch-histb.cfg"
@@ -70,7 +70,16 @@ grep -Fq 'content_history_path' \
   "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
 grep -Fq 'content_favorites_path' \
   "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
-for rom_dir in nes snes gb gba megadrive pce psx arcade fbneo mame pgm2; do
+# The MV200 AIAO PCM has a single playback substream: the launcher must wait
+# for a clean handover and fall back to a silent driver instead of hanging in
+# snd_pcm_open().  Keep the guard and the explicit audio driver wired in.
+grep -Fq 'audio_owned_elsewhere' \
+  "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
+grep -Fq 'AUDIO_DRIVER=null' \
+  "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
+grep -Fq "audio_driver = \"%s\"" \
+  "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
+for rom_dir in nes snes gb gba megadrive pce psx arcade fbneo mame pgm pgm2; do
   grep -Fq "roms/${rom_dir}" \
     "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
   grep -Fq "roms/${rom_dir}" \
@@ -82,15 +91,15 @@ grep -Fq 'histb-sync-es-systems' "${HISTB_DIR}/runtime/bin/run-emulationstation.
 grep -Fq '/usr/bin/histb-storage-guard --require-marker' \
   "${HISTB_DIR}/runtime/bin/emuelec-utils"
 grep -Fq '/bin/emuelec-utils' "${HISTB_DIR}/rootfs-overlay/emuelec/scripts/emuelec-utils"
-[[ "$(grep -Fc '${OVERLAY}/bin/emuelec-utils' "${HISTB_DIR}/package-release.sh")" = 2 ]]
+[[ "$(grep -Fc '${OVERLAY}/bin/emuelec-utils' "${HISTB_DIR}/packaging/package-release.sh")" = 2 ]]
 grep -Fq 'libretro-core-info-' "${HISTB_DIR}/stage-runtime.sh"
 grep -Fq 'SDL_GameControllerDB-' "${HISTB_DIR}/stage-runtime.sh"
-grep -Fq 'contains_bios=0' "${HISTB_DIR}/package-tf-card.sh"
-grep -Fq 'contains_roms=0' "${HISTB_DIR}/package-tf-card.sh"
-grep -Fq 'partition=${HISTB_ROOTFS_PART}/rootfs only' "${HISTB_DIR}/package-flash-image.sh"
-grep -Fq 'not_a_complete_disk_image=1' "${HISTB_DIR}/package-flash-image.sh"
-grep -Fq 'transport_raw_chunk_max_bytes=' "${HISTB_DIR}/package-flash-image.sh"
-grep -Fq 'EmulationStation-ControllerDB-HiSTB.patch' "${HISTB_DIR}/build-emulationstation.sh"
+grep -Fq 'contains_bios=0' "${HISTB_DIR}/packaging/package-tf-card.sh"
+grep -Fq 'contains_roms=0' "${HISTB_DIR}/packaging/package-tf-card.sh"
+grep -Fq 'partition=${HISTB_ROOTFS_PART}/rootfs only' "${HISTB_DIR}/packaging/package-flash-image.sh"
+grep -Fq 'not_a_complete_disk_image=1' "${HISTB_DIR}/packaging/package-flash-image.sh"
+grep -Fq 'transport_raw_chunk_max_bytes=' "${HISTB_DIR}/packaging/package-flash-image.sh"
+grep -Fq 'EmulationStation-ControllerDB-HiSTB.patch' "${HISTB_DIR}/components/build-emulationstation.sh"
 grep -Fq 'HISTB_GAMECONTROLLERDB' "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
 # EmulationStation idles into a five-minute screensaver by default, which on a
 # TV looks like a dead console.  The launcher seeds a 30 minute value and must
@@ -100,8 +109,8 @@ grep -Fq 'HISTB_SCREENSAVER_MS:-1800000' \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
 grep -Fq "name=\"ScreenSaverTime\"" \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
-grep -Fq 'share/libretro' "${HISTB_DIR}/package-release.sh"
-grep -Fq 'rootfs_minimum_free_bytes' "${HISTB_DIR}/check-rootfs-image.sh"
+grep -Fq 'share/libretro' "${HISTB_DIR}/packaging/package-release.sh"
+grep -Fq 'rootfs_minimum_free_bytes' "${HISTB_DIR}/checks/check-rootfs-image.sh"
 
 DS4_GUID=030000004c050000cc09000011010000
 DS4_NAME='Sony Computer Entertainment Wireless Controller'
@@ -129,6 +138,24 @@ grep -Fxq 'input_a_btn = "1"' "${XBOX_AUTOCONFIG}"
 grep -Fxq 'input_r_x_plus_axis = "+3"' "${XBOX_AUTOCONFIG}"
 grep -Fxq 'input_r_y_plus_axis = "+4"' "${XBOX_AUTOCONFIG}"
 
+GASIA_AUTOCONFIG="${HISTB_DIR}/runtime/share/retroarch/autoconfig/sdl2/Gasia Android Game Controller.cfg"
+grep -Fxq 'input_driver = "sdl2"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_device = "Gasia Co.,Ltd Game Controller for Android "' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_vendor_id = "121"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_product_id = "6172"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_b_btn = "0"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_a_btn = "1"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_y_btn = "3"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_x_btn = "4"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_l2_btn = "8"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_r2_btn = "9"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_r_x_plus_axis = "+2"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_r_y_plus_axis = "+3"' "${GASIA_AUTOCONFIG}"
+# Select+Start must quit the running game, and Select must gate the hotkeys
+# (Home alone no longer opens the menu; it becomes Select+Home).
+grep -Fxq 'input_enable_hotkey_btn = "10"' "${GASIA_AUTOCONFIG}"
+grep -Fxq 'input_exit_emulator_btn = "11"' "${GASIA_AUTOCONFIG}"
+
 python3 - "${HISTB_DIR}/runtime/etc/emulationstation/es_input.cfg" \
   "${DS4_GUID}" "${DS4_NAME}" "${XBOX_GUID}" "${XBOX_NAME}" <<'PY'
 import sys
@@ -137,9 +164,12 @@ import xml.etree.ElementTree as ET
 path, ds4_guid, ds4_name, xbox_guid, xbox_name = sys.argv[1:]
 root = ET.parse(path).getroot()
 configs = root.findall("inputConfig")
-if len(configs) != 2:
-    raise SystemExit(f"unexpected input config count: {len(configs)}")
 by_guid = {config.attrib.get("deviceGUID"): config for config in configs}
+# Pre-seeded profiles (for example an extra gamepad or keyboard) are allowed as
+# long as the two pinned controllers below keep their exact identities.
+for guid in (ds4_guid, xbox_guid):
+    if guid not in by_guid:
+        raise SystemExit(f"missing pinned input config: {guid}")
 config = by_guid.get(ds4_guid)
 if config is None or config.attrib != {"type": "joystick", "deviceName": ds4_name, "deviceGUID": ds4_guid}:
     raise SystemExit(f"unexpected DS4 identity: {None if config is None else config.attrib}")
@@ -185,9 +215,9 @@ for key, (kind, ident, value) in expected.items():
 PY
 
 grep -Fq 'RetroArch-Reproducible-Build-Date.patch' \
-  "${HISTB_DIR}/build-retroarch.sh"
+  "${HISTB_DIR}/components/build-retroarch.sh"
 grep -Fq 'PCSX-ReARMed-Reproducible-Build-Date.patch' \
-  "${HISTB_DIR}/build-libretro-cores.sh"
+  "${HISTB_DIR}/components/build-libretro-cores.sh"
 for patch in \
   "${HISTB_DIR}/patches/RetroArch-Reproducible-Build-Date.patch" \
   "${HISTB_DIR}/patches/PCSX-ReARMed-Reproducible-Build-Date.patch"; do
@@ -198,9 +228,17 @@ for patch in \
   fi
 done
 
-grep -Fq 'EmulationStation-OptionalSplash-HiSTB.patch' "${HISTB_DIR}/build-emulationstation.sh"
+grep -Fq 'EmulationStation-OptionalSplash-HiSTB.patch' "${HISTB_DIR}/components/build-emulationstation.sh"
 grep -Fq 'path == ":/splash.xml" || path == ":/gamesplash.xml"' \
   "${HISTB_DIR}/patches/EmulationStation-OptionalSplash-HiSTB.patch"
+# GCC 5.1 silently ignores `#elifdef`, which would leave the generic
+# EmulationStation logo as the default splash instead of the EmuELEC one.
+grep -Fq 'EmulationStation-DefaultSplashImage-HiSTB.patch' \
+  "${HISTB_DIR}/components/build-emulationstation.sh"
+grep -Fq '#elif defined(_ENABLEEMUELEC)' \
+  "${HISTB_DIR}/patches/EmulationStation-DefaultSplashImage-HiSTB.patch"
+# The bundled theme must not override the built-in EmuELEC splash.
+grep -Fq 'rm -f -- "${THEME_SOURCE}/splash.xml"' "${HISTB_DIR}/stage-runtime.sh"
 
 python3 - "${HISTB_DIR}/runtime/etc/emulationstation/es_systems.cfg" <<'PY'
 import sys
@@ -210,27 +248,30 @@ expected = {
     "nes": "fceumm",
     "snes": "snes9x2010",
     "gb": "gambatte",
-    "gba": "gpsp",
     "gba-mgba": "mgba",
+    "nds": "melonds",
     "megadrive": "picodrive",
     "pce": "mednafen_pce_fast",
     "psx": "pcsx_rearmed",
     "arcade": "mame2003_plus",
     "fbneo": "fbneo",
     "mame": "mame2003_plus",
+    "pgm": "fbneo",
     "pgm2": "fbneo",
+    "famicom": "fceumm",
     "diagnostics": None,
     "tf-nes": "fceumm",
     "tf-snes": "snes9x2010",
     "tf-gb": "gambatte",
-    "tf-gba": "gpsp",
     "tf-gba-mgba": "mgba",
+    "tf-nds": "melonds",
     "tf-megadrive": "picodrive",
     "tf-pce": "mednafen_pce_fast",
     "tf-psx": "pcsx_rearmed",
     "tf-arcade": "mame2003_plus",
     "tf-fbneo": "fbneo",
     "tf-mame": "mame2003_plus",
+    "tf-pgm": "fbneo",
     "tf-pgm2": "fbneo",
     "tf-nesh": "fceumm",
     "tf-famicom": "fceumm",
@@ -250,9 +291,25 @@ for name, core in expected.items():
     path = systems[name].findtext("path") or ""
     if name.startswith("tf-") and not path.startswith("/media/emuelec-tf/EmuELEC/roms/"):
         raise SystemExit(f"{name}: TF path is not below the stable mount: {path!r}")
+
+# arcade/fbneo/mame must keep distinct theme names so the installed theme can
+# resolve an independent logo/background for each system (tf-* variants reuse
+# the internal-card mapping on purpose).
+theme_map = {
+    "arcade": "arcade", "tf-arcade": "arcade",
+    "fbneo": "fbneo", "tf-fbneo": "fbneo",
+    "mame": "mame", "tf-mame": "mame",
+    "pgm": "pgm", "tf-pgm": "pgm",
+}
+for name, wanted_theme in theme_map.items():
+    actual_theme = systems[name].findtext("theme")
+    if actual_theme != wanted_theme:
+        raise SystemExit(
+            f"{name}: theme {actual_theme!r} != {wanted_theme!r}; "
+            "arcade/fbneo/mame must not share one cover")
 PY
 
 python3 -B "${SCRIPT_DIR}/test-es-command-argv.py" \
   "${HISTB_DIR}/runtime/etc/emulationstation/es_systems.cfg"
 
-printf '%s\n' 'PASS: ten-core build, package, launcher, ES mappings, and controller profiles'
+printf '%s\n' 'PASS: eleven-core build, package, launcher, ES mappings, and controller profiles'

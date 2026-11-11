@@ -8,14 +8,14 @@ OVERLAY="${HISTB_DIR}/rootfs-overlay"
 
 bash -n \
   "${HISTB_DIR}/build-all.sh" \
-  "${HISTB_DIR}/build-dropbear.sh" \
-  "${HISTB_DIR}/install-dropbear-rootbox.sh" \
-  "${HISTB_DIR}/configure-root-account.sh" \
+  "${HISTB_DIR}/components/build-dropbear.sh" \
+  "${HISTB_DIR}/integration/install-dropbear-rootbox.sh" \
+  "${HISTB_DIR}/integration/configure-root-account.sh" \
   "${HISTB_DIR}/prepare-sdk-integration.sh" \
-  "${HISTB_DIR}/normalize-rootfs-image.sh" \
-  "${HISTB_DIR}/check-rootfs-image.sh" \
-  "${HISTB_DIR}/check-sftp-server.sh" \
-  "${HISTB_DIR}/package-release.sh"
+  "${HISTB_DIR}/images/normalize-rootfs-image.sh" \
+  "${HISTB_DIR}/checks/check-rootfs-image.sh" \
+  "${HISTB_DIR}/checks/check-sftp-server.sh" \
+  "${HISTB_DIR}/packaging/package-release.sh"
 sh -n \
   "${OVERLAY}/usr/bin/histb-storage-guard" \
   "${OVERLAY}/usr/bin/histb-storage-init" \
@@ -48,7 +48,7 @@ grep -Fq 'CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}' \
 
 # The offline assembler must keep both verified partition tables available, so
 # an MV200 user-area file can never be built from the MV100 nine-partition map.
-ASSEMBLER="${HISTB_DIR}/scripts/assemble_user_area.py"
+ASSEMBLER="${HISTB_DIR}/images/assemble_user_area.py"
 grep -Fq '"mv100": {' "${ASSEMBLER}"
 grep -Fq '"mv200": {' "${ASSEMBLER}"
 grep -Fq '("p9", 610, 6846)' "${ASSEMBLER}"
@@ -57,17 +57,17 @@ grep -Fq '"total_mib": 7456' "${ASSEMBLER}"
 grep -Fq '"total_mib": 482' "${ASSEMBLER}"
 grep -Fq 'default="mv100"' "${ASSEMBLER}"
 grep -Fq 'ROOTFS_LOGICAL_SIZE="${HISTB_ROOTFS_LOGICAL_SIZE}"' \
-  "${HISTB_DIR}/normalize-rootfs-image.sh"
-grep -Fq -- "-path './.git' -prune" "${HISTB_DIR}/package-release.sh"
-grep -Fq 'cd "${HISTB_EMUELEC_TOOL_ROOT}"' "${HISTB_DIR}/package-release.sh"
+  "${HISTB_DIR}/images/normalize-rootfs-image.sh"
+grep -Fq -- "-path './.git' -prune" "${HISTB_DIR}/packaging/package-release.sh"
+grep -Fq 'cd "${HISTB_EMUELEC_TOOL_ROOT}"' "${HISTB_DIR}/packaging/package-release.sh"
 ! grep -R -Fq 'rootfs_6846M.ext4' \
-  "${HISTB_DIR}/normalize-rootfs-image.sh" \
-  "${HISTB_DIR}/check-rootfs-image.sh" \
-  "${HISTB_DIR}/package-release.sh"
+  "${HISTB_DIR}/images/normalize-rootfs-image.sh" \
+  "${HISTB_DIR}/checks/check-rootfs-image.sh" \
+  "${HISTB_DIR}/packaging/package-release.sh"
 ! grep -R -Fq 'rootfs_128M.ext4' \
-  "${HISTB_DIR}/normalize-rootfs-image.sh" \
-  "${HISTB_DIR}/check-rootfs-image.sh" \
-  "${HISTB_DIR}/package-release.sh"
+  "${HISTB_DIR}/images/normalize-rootfs-image.sh" \
+  "${HISTB_DIR}/checks/check-rootfs-image.sh" \
+  "${HISTB_DIR}/packaging/package-release.sh"
 
 # The checked-in overlay keeps the default MV100 marker; per-target staging
 # replaces it before the SDK composes rootbox.
@@ -159,18 +159,54 @@ grep -Fq 'Dropbear did not remain running' \
   "${OVERLAY}/etc/init.d/S82dropbear"
 grep -Fq 'kill -0 "$(cat "${PID_FILE}")"' \
   "${OVERLAY}/etc/init.d/S82dropbear"
-grep -Fq 'DROPBEAR_VERSION=2026.94' "${HISTB_DIR}/build-dropbear.sh"
+grep -Fq 'DROPBEAR_VERSION=2026.94' "${HISTB_DIR}/components/build-dropbear.sh"
 grep -Fq 'e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81' \
-  "${HISTB_DIR}/build-dropbear.sh"
+  "${HISTB_DIR}/components/build-dropbear.sh"
 
-grep -Fq '62509737c2f732b81ce7bf37f6c4c3b82dafae28' \
-  "${HISTB_DIR}/stage-runtime.sh"
-grep -Fq '214bb1bb7245caa1a31cf6c28ffebb8c0bce24fd3b656890a5e9ea2428bdf97e' \
-  "${HISTB_DIR}/stage-runtime.sh"
-grep -Fq 'HiSTB-EmuELEC-carbon/nes/theme.xml' \
-  "${HISTB_DIR}/package-release.sh"
-grep -Fq 'THEME_LINK=${THEME_ROOT}/HiSTB-EmuELEC-carbon' \
+# The pinned theme source and every es_systems.cfg theme name live in env.sh so
+# staging, packaging, the audit and the launcher cannot drift apart.
+grep -Fq 'HISTB_THEME_COMMIT="9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f"' \
+  "${PROFILE}"
+grep -Fq 'HISTB_THEME_SOURCE_SHA256="a649ca0fe13529e911a7dc5d53c495811cdcb9fb036451da1ac0c11e776ecb7a"' \
+  "${PROFILE}"
+grep -Fq 'HISTB_THEME_ARCHIVE_NAME="Alekfull-NX-${HISTB_THEME_COMMIT}.tar.gz"' \
+  "${PROFILE}"
+grep -Fq 'HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx arcade fbneo mame pgm ports"' \
+  "${PROFILE}"
+grep -Fq 'HISTB_THEME_NAME:-Alekfull-NX' "${PROFILE}"
+grep -Fq 'themes/${HISTB_THEME_NAME}"' "${HISTB_DIR}/stage-runtime.sh"
+for theme_script in stage-runtime.sh packaging/package-release.sh checks/check-rootfs-image.sh; do
+  grep -Fq 'assets/logos2/${theme_system}.png' "${HISTB_DIR}/${theme_script}"
+  grep -Fq 'assets/arts/${theme_system}.jpg' "${HISTB_DIR}/${theme_script}"
+done
+grep -Fq 'emulationstation_theme=${HISTB_THEME_NAME}@${HISTB_THEME_COMMIT}' \
+  "${HISTB_DIR}/checks/check-rootfs-image.sh"
+grep -Fq 'theme_dir}/theme.xml' \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+# The launcher must enumerate whatever themes ship in the runtime payload; a
+# hard-coded theme name would silently drop every additional bundled theme.
+if grep -Fq 'themes/Alekfull-NX' \
+    "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"; then
+  echo "runtime launcher hard-codes the bundled theme path" >&2
+  exit 1
+fi
+# A fresh image has no ThemeSet, and an image upgraded from the retired theme
+# can still name it.  The launcher must seed/repair ThemeSet from the single
+# bundled theme instead of leaving the frontend without a usable theme.
+grep -Fq 'name="ThemeSet"' \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+grep -Fq 'AVAILABLE_THEME_COUNT' \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+# The retired Carbon theme must not linger anywhere in the build recipe.
+if grep -rn -Fq 'EmuELEC-carbon' \
+    "${HISTB_DIR}/env.sh" \
+    "${HISTB_DIR}/stage-runtime.sh" \
+    "${HISTB_DIR}/packaging/package-release.sh" \
+    "${HISTB_DIR}/checks/check-rootfs-image.sh" \
+    "${HISTB_DIR}/../SOURCES.lock"; then
+  echo "retired Carbon theme reference remains in the build recipe" >&2
+  exit 1
+fi
 grep -Fq '/proc/[0-9]*' "${OVERLAY}/usr/bin/histb-emuelec-stop"
 grep -Fq "tr '\\000' '\\n'" "${OVERLAY}/usr/bin/histb-emuelec-stop"
 grep -Fq '/opt/emuelec/bin/retroarch' \
@@ -180,13 +216,13 @@ grep -Fq 'HISTB_XPAD_NEW_ID' "${OVERLAY}/etc/init.d/S95emuelec"
 grep -Fq '/sys/bus/usb/drivers/xpad/new_id' \
   "${OVERLAY}/etc/init.d/S95emuelec"
 grep -Fq 'HISTB_ROOT_PASSWORD_HASH' \
-  "${HISTB_DIR}/configure-root-account.sh"
+  "${HISTB_DIR}/integration/configure-root-account.sh"
 grep -Fq 'HISTB_ROOT_AUTHORIZED_KEYS_FILE' \
-  "${HISTB_DIR}/configure-root-account.sh"
+  "${HISTB_DIR}/integration/configure-root-account.sh"
 ! grep -Eq 'root:[^!:*][^:]*:' \
-  "${HISTB_DIR}/configure-root-account.sh"
+  "${HISTB_DIR}/integration/configure-root-account.sh"
 grep -Fq 'openssl passwd -6 -salt histbemuelec emuelec' \
-  "${HISTB_DIR}/configure-root-account.sh"
+  "${HISTB_DIR}/integration/configure-root-account.sh"
 
 # ---------------------------------------------------------------------------
 # S90modules behaviour.  Static greps above cannot catch the two regressions

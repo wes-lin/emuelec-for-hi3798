@@ -29,6 +29,30 @@ replace_release_link()
     mv "${source_link}" "${destination_link}"
 }
 
+# Older releases created self-referencing "*.new.<pid>" links inside the theme
+# directory because "mv -f" followed the theme symlink.  Sweep every runtime we
+# may still roll back to; best effort only, never fail an install over it.
+clean_theme_leftovers()
+{
+    themes_root=$1
+    if [ ! -d "${themes_root}" ]; then
+        return 0
+    fi
+    for theme in "${themes_root}"/*/; do
+        theme=${theme%/}
+        [ -d "${theme}" ] || continue
+        name=${theme##*/}
+        for stale in "${theme}"/"${name}".new.*; do
+            if [ -L "${stale}" ]; then
+                target=$(readlink "${stale}" 2>/dev/null || true)
+                case "${target}" in
+                    */"${name}") rm -f -- "${stale}" || true ;;
+                esac
+            fi
+        done
+    done
+}
+
 case "${STATE_ROOT}" in
     /|"") echo "refusing unsafe state root: ${STATE_ROOT}" >&2; exit 1 ;;
     /*) ;;

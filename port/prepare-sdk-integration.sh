@@ -75,7 +75,14 @@ if [[ -n "${HISTB_SDK_TARGET_CONFIG_REL}" ]]; then
   }
   install -m 0644 "${SDK_TARGET_CONFIG_DIR}/emmc_partitions.xml" \
     "${SDK_PREBUILTS_DIR}/emmc_partitions.xml"
-  install -m 0644 "${SDK_TARGET_CONFIG_DIR}/emmc_bootargs.txt" \
+  # The bootargs file is per kernel series: 4.4 needs mmz=ddr,... because the
+  # vendor DTB does not reserve MMZ, while the 6.12 DTB reserves 256 MiB and
+  # must not receive the 4.4 parameter.
+  [[ -f "${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" ]] || {
+    echo "target-owned bootargs are missing: ${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" >&2
+    exit 1
+  }
+  install -m 0644 "${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" \
     "${SDK_PREBUILTS_DIR}/emmc_bootargs.txt"
   verify_sha256 "${SDK_PREBUILTS_DIR}/emmc_partitions.xml" \
     "${SDK_EMMC_PARTITIONS_SHA256}" "installed eMMC partition table"
@@ -167,40 +174,117 @@ if [[ -n "${SDK_FASTBOOT_PATCH}" ]]; then
   # drivers are the ones that matter.  Both copies are pinned because
   # source/kernel/Makefile copies linux-4.4.y.patch over linux-4.4.y on every
   # make invocation, and that copy is what the defconfig target reads.
-  for defconfig in \
-      "${HISTB_SDK_ROOT}/source/kernel/linux-4.4.y.patch/arch/arm64/configs/hi3798mv200_defconfig" \
-      "${HISTB_SDK_ROOT}/source/kernel/linux-4.4.y/arch/arm64/configs/hi3798mv200_defconfig"; do
-    [[ -f "${defconfig}" ]] || {
-      echo "kernel defconfig is missing: ${defconfig}" >&2
-      exit 1
-    }
-    sed -i \
-      -e 's/^CONFIG_USB_XHCI_PLATFORM=m$/CONFIG_USB_XHCI_PLATFORM=y/' \
-      -e 's/^CONFIG_USB_EHCI_HCD_PLATFORM=m$/CONFIG_USB_EHCI_HCD_PLATFORM=y/' \
-      -e 's/^CONFIG_USB_OHCI_HCD_PLATFORM=m$/CONFIG_USB_OHCI_HCD_PLATFORM=y/' \
-      "${defconfig}"
-    for expected in \
-        CONFIG_USB_XHCI_PLATFORM=y \
-        CONFIG_USB_EHCI_HCD_PLATFORM=y \
-        CONFIG_USB_OHCI_HCD_PLATFORM=y; do
-      grep -qx "${expected}" "${defconfig}" || {
-        echo "kernel defconfig lacks '${expected}': ${defconfig}" >&2
+  if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+    # 6.12 is built by port/kernel-612/build-kernel.sh, which makes USB XHCI
+    # built in and strips the Debian initramfs from the Image.  Touching the
+    # 4.4 defconfig here would only mask a wrong HISTB_SDK_ROOT.
+    for required in \
+        "${HISTB_SDK_ROOT}/source/kernel/linux-6.12.y/Makefile" \
+        "${HISTB_SDK_ROOT}/source/kernel/linux-6.12.y/scripts/config" \
+        "${HISTB_SDK_ROOT}/cfg.mak.6.12"; do
+      [[ -f "${required}" ]] || {
+        echo "6.12 kernel source tree is incomplete: ${required}" >&2
+        echo "  HISTB_SDK_ROOT=${HISTB_SDK_ROOT}" >&2
+        echo "  select the ported 6.12 SDK tree for HISTB_KERNEL_SERIES=6.12" >&2
         exit 1
       }
     done
-  done
+
+    KERNEL_CANDIDATE="$(find "${HISTB_SDK_ROOT}/out/hi3798mv200_6.12" -maxdepth 3 \
+      -type d -name kernel-candidate -path '*/release-*/*' -print 2>/dev/null |
+      LC_ALL=C sort | tail -n 1)"
+    [[ -n "${KERNEL_CANDIDATE}" ]] || {
+      echo "no 6.12 kernel candidate found under ${HISTB_SDK_ROOT}/out/hi3798mv200_6.12" >&2
+      exit 1
+    }
+    for required in "${KERNEL_CANDIDATE}/kernel.config" \
+                    "${KERNEL_CANDIDATE}/hi3798mv200-hisielec.dtb" \
+                    "${KERNEL_CANDIDATE}/modules" "${KERNEL_CANDIDATE}/gpu"; do
+      [[ -e "${required}" ]] || {
+        echo "6.12 kernel candidate is incomplete: ${required}" >&2
+        exit 1
+      }
+    done
+    candidate_release="$(cat "${KERNEL_CANDIDATE}/kernel-release.txt" 2>/dev/null | tr -d '[:space:]')"
+    [[ "${candidate_release}" = "${HISTB_KERNEL_612_RELEASE}" ]] || {
+      echo "6.12 kernel candidate release '${candidate_release}' does not match ${HISTB_KERNEL_612_RELEASE}" >&2
+      echo "  override HISTB_KERNEL_612_RELEASE/HISTB_KERNEL_612_LOCALVERSION to match the modules" >&2
+      exit 1
+    }
+    for module in "${KERNEL_CANDIDATE}/modules/hi_fb.ko" "${KERNEL_CANDIDATE}/gpu/mali.ko"; do
+      [[ -f "${module}" ]] || {
+        echo "6.12 kernel candidate is missing ${module}" >&2
+        exit 1
+      }
+      vermagic="$(grep -a -o -m1 'vermagic=[^ ]*' "${module}" 2>/dev/null || true)"
+      [[ "${vermagic#vermagic=}" = "${HISTB_KERNEL_612_RELEASE}" ]] || {
+        echo "6.12 module ${module} vermagic '${vermagic#vermagic=}' does not match ${HISTB_KERNEL_612_RELEASE}" >&2
+        exit 1
+      }
+    done
+    echo "6.12 kernel candidate: ${KERNEL_CANDIDATE} (${candidate_release})"
+  else
+    for defconfig in \
+        "${HISTB_SDK_ROOT}/source/kernel/linux-4.4.y.patch/arch/arm64/configs/hi3798mv200_defconfig" \
+        "${HISTB_SDK_ROOT}/source/kernel/linux-4.4.y/arch/arm64/configs/hi3798mv200_defconfig"; do
+      [[ -f "${defconfig}" ]] || {
+        echo "kernel defconfig is missing: ${defconfig}" >&2
+        exit 1
+      }
+      sed -i \
+        -e 's/^CONFIG_USB_XHCI_PLATFORM=m$/CONFIG_USB_XHCI_PLATFORM=y/' \
+        -e 's/^CONFIG_USB_EHCI_HCD_PLATFORM=m$/CONFIG_USB_EHCI_HCD_PLATFORM=y/' \
+        -e 's/^CONFIG_USB_OHCI_HCD_PLATFORM=m$/CONFIG_USB_OHCI_HCD_PLATFORM=y/' \
+        "${defconfig}"
+      for expected in \
+          CONFIG_USB_XHCI_PLATFORM=y \
+          CONFIG_USB_EHCI_HCD_PLATFORM=y \
+          CONFIG_USB_OHCI_HCD_PLATFORM=y; do
+        grep -qx "${expected}" "${defconfig}" || {
+          echo "kernel defconfig lacks '${expected}': ${defconfig}" >&2
+          exit 1
+        }
+      done
+    done
+  fi
 fi
 
 grep -Fq 'HISTB_EMUELEC_ROOTFS_OVERLAY ?= $(HISTB_EMUELEC_TOOL_ROOT)/rootfs-overlay' \
   "${HISTB_SDK_ROOT}/rootbox.mak"
 grep -Fq '$(AT)cp -arf $(HISTB_EMUELEC_ROOTFS_OVERLAY)/. $(HI_ROOTBOX_DIR)/' \
   "${HISTB_SDK_ROOT}/rootbox.mak"
+# CFG_HI_ROOTFS_STRIP runs `find .../usr/ | xargs strip` over the composed
+# rootbox.  histb-mbr-grow and resize2fs are already-stripped static helpers
+# owned by this port; the vendor pass rewrites their ELF section headers
+# (drops .note/.comment), so the shipped bytes stop matching the staged
+# overlay and check-rootfs-image's integration gate fails.  Exclude the two
+# helpers from the vendor strip so the image always carries exactly the
+# staged bytes.  Applied idempotently because the SDK tree is a fresh checkout
+# on some build hosts.
+ROOTBOX_STRIP_EXCLUDE="! -path '*/usr/sbin/histb-mbr-grow' ! -path '*/usr/sbin/resize2fs'"
+if ! grep -Fq "*/usr/sbin/histb-mbr-grow" "${HISTB_SDK_ROOT}/rootbox.mak"; then
+  sed -i \
+    "s#\(find \$(HI_ROOTBOX_DIR)/bin/ .*\) | xargs#\1 ${ROOTBOX_STRIP_EXCLUDE} | xargs#g" \
+    "${HISTB_SDK_ROOT}/rootbox.mak"
+fi
+for excluded_helper in histb-mbr-grow resize2fs; do
+  grep -Fq "! -path '*/usr/sbin/${excluded_helper}'" "${HISTB_SDK_ROOT}/rootbox.mak" || {
+    echo "rootbox.mak strip rule does not exclude /usr/sbin/${excluded_helper}" >&2
+    exit 1
+  }
+done
 for required in \
+  rootfs-overlay/etc/init.d/rcS \
+  rootfs-overlay/etc/init.d/S01udev \
+  rootfs-overlay/etc/init.d/S05histb-resize-root \
   rootfs-overlay/etc/init.d/S90modules \
   rootfs-overlay/etc/init.d/S81histb-network \
   rootfs-overlay/etc/init.d/S82dropbear \
   rootfs-overlay/etc/init.d/S91histb-tf-storage \
   rootfs-overlay/etc/init.d/S95emuelec \
+  rootfs-overlay/usr/sbin/histb-resize-root \
+  rootfs-overlay/usr/sbin/histb-mbr-grow \
+  rootfs-overlay/usr/sbin/resize2fs \
   rootfs-overlay/usr/bin/histb-emuelec-supervisor \
   rootfs-overlay/usr/bin/histb-emuelec-stop \
   rootfs-overlay/usr/bin/histb-storage-init \
@@ -221,7 +305,7 @@ done
 # shipped it, so SSH login worked while every SFTP client failed on the device
 # with "sh: /usr/libexec/sftp-server: not found".  Validate the pinned helper
 # before it is staged so a corrupted or wrong-architecture blob cannot ship.
-"${SCRIPT_DIR}/check-sftp-server.sh"
+"${SCRIPT_DIR}/checks/check-sftp-server.sh"
 
 git -C "${HISTB_SDK_ROOT}" diff --check -- rootbox.mak
 
@@ -230,7 +314,7 @@ git -C "${HISTB_SDK_ROOT}" diff --check -- rootbox.mak
 # after make_ext4fs has already produced a valid image.  Install the port's
 # structural checker at the expected path (idempotent, content-compared) so the
 # vendor Makefile gate works without patching the vendor Makefile.
-SPARSE_CHECK_SOURCE="${SCRIPT_DIR}/scripts/check_sparse_ext4.py"
+SPARSE_CHECK_SOURCE="${SCRIPT_DIR}/images/check_sparse_ext4.py"
 SPARSE_CHECK_DEST="${HISTB_SDK_ROOT}/source/rootfs/scripts/check_sparse_ext4.py"
 [[ -f "${SPARSE_CHECK_SOURCE}" ]] || {
   echo "port sparse ext4 checker is missing: ${SPARSE_CHECK_SOURCE}" >&2
@@ -258,6 +342,23 @@ esac
 rm -rf -- "${ROOTFS_OVERLAY_STAGE}"
 mkdir -p "${ROOTFS_OVERLAY_STAGE}"
 cp -a "${ROOTFS_OVERLAY_SOURCE}/." "${ROOTFS_OVERLAY_STAGE}/"
+# Resize helpers are static, so ABI only has to match the target ELF class.
+# The checked-in overlay carries the AArch64 set for mv200; the 32-bit mv100
+# profile swaps in the armhf pair produced by build-resize-helper.sh.
+RESIZE_BIN_DIR="${SCRIPT_DIR}/resize-bin"
+case "${HISTB_EXPECTED_ELF_CLASS}" in
+  ELF64) RESIZE_ABI=aarch64 ;;
+  ELF32) RESIZE_ABI=armhf ;;
+  *) echo "unknown ELF class for resize helpers: ${HISTB_EXPECTED_ELF_CLASS}" >&2; exit 1 ;;
+esac
+for helper in histb-mbr-grow resize2fs; do
+  [[ -x "${RESIZE_BIN_DIR}/${helper}.${RESIZE_ABI}" ]] || {
+    echo "missing ${RESIZE_ABI} resize helper: ${RESIZE_BIN_DIR}/${helper}.${RESIZE_ABI}" >&2
+    echo "run scripts/kernel612/build/build-resize-helper.sh first" >&2
+    exit 1
+  }
+  install -m 0755 "${RESIZE_BIN_DIR}/${helper}.${RESIZE_ABI}" "${ROOTFS_OVERLAY_STAGE}/usr/sbin/${helper}"
+done
 rm -f "${ROOTFS_OVERLAY_STAGE}/etc/histb-emuelec-"*"-root-storage-v1" 2>/dev/null || true
 # The pinned SFTP helper is AArch64 only.  Staging it into the 32-bit MV100
 # rootfs would ship an ELF64 payload whose interpreter does not exist there, so
@@ -271,15 +372,21 @@ printf '%s\n' "${HISTB_STORAGE_MARKER}" \
 # /dev/sda2 instead of the eMMC p7 partition.  Record that second accepted root
 # device so histb-storage-guard allows both boot paths.
 USB_ROOT_DEVICE=
+TF_ROOT_DEVICE=
 if [[ "${HISTB_BOARD}" = hi3798mv2dmo ]]; then
   USB_ROOT_DEVICE="${HISTB_USB_ROOT_DEVICE:-/dev/sda2}"
   USB_ROOT_DEVICE="${USB_ROOT_DEVICE#/dev/}"
+  # The same MV200 image can boot from an SD/TF card, where the ext4 root is
+  # /dev/mmcblk1p2.  Record that third accepted root device as well.
+  TF_ROOT_DEVICE="${HISTB_TF_ROOT_DEVICE:-/dev/mmcblk1p2}"
+  TF_ROOT_DEVICE="${TF_ROOT_DEVICE#/dev/}"
 fi
 cat >"${ROOTFS_OVERLAY_STAGE}/etc/histb-emuelec-root-storage.conf" <<EOF
 # Generated by tools/histb/prepare-sdk-integration.sh; do not edit on target.
 target=${HISTB_TARGET_ID}
 root_device=${HISTB_ROOTFS_DEVICE}
 usb_root_device=${USB_ROOT_DEVICE}
+tf_root_device=${TF_ROOT_DEVICE}
 root_partition=${HISTB_ROOTFS_PART}
 data_device=${HISTB_DATA_DEVICE}
 marker=${HISTB_STORAGE_MARKER}

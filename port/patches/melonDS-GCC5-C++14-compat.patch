@@ -1,0 +1,798 @@
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/Makefile.common b/Makefile.common
+--- a/Makefile.common	2026-07-20 02:58:38.000000000 +0800
++++ b/Makefile.common	2026-11-10 02:47:16.477071948 +0800
+@@ -82,12 +82,9 @@
+ SOURCES_CXX += $(MELON_DIR)/teakra/src/ahbm.cpp \
+                 $(MELON_DIR)/teakra/src/apbp.cpp \
+                 $(MELON_DIR)/teakra/src/btdmp.cpp \
+-                $(MELON_DIR)/teakra/src/disassembler_c.cpp \
+-                $(MELON_DIR)/teakra/src/disassembler.cpp \
+                 $(MELON_DIR)/teakra/src/dma.cpp \
+                 $(MELON_DIR)/teakra/src/memory_interface.cpp \
+                 $(MELON_DIR)/teakra/src/mmio.cpp \
+-                $(MELON_DIR)/teakra/src/parser.cpp \
+                 $(MELON_DIR)/teakra/src/processor.cpp \
+                 $(MELON_DIR)/teakra/src/teakra_c.cpp \
+                 $(MELON_DIR)/teakra/src/teakra.cpp \
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/FIFO.h b/src/FIFO.h
+--- a/src/FIFO.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/FIFO.h	2026-11-10 02:45:27.677101477 +0800
+@@ -92,7 +92,7 @@
+     bool CanFit(u32 num) { return ((NumOccupied + num) <= NumEntries); }
+ 
+ private:
+-    T Entries[NumEntries] = {0};
++    T Entries[NumEntries] = {};
+     u32 NumOccupied = 0;
+     u32 ReadPos = 0, WritePos = 0;
+ };
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/dolphin/MathUtil.h b/src/dolphin/MathUtil.h
+--- a/src/dolphin/MathUtil.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/dolphin/MathUtil.h	2026-11-10 02:47:16.472426569 +0800
+@@ -18,6 +18,12 @@
+ namespace MathUtil
+ {
+ constexpr double TAU = 6.2831853071795865;
++
++template <typename T>
++constexpr const T& clamp(const T& value, const T& low, const T& high)
++{
++  return (value < low) ? low : ((high < value) ? high : value);
++}
+ constexpr double PI = TAU / 2;
+ 
+ template <typename T>
+@@ -77,20 +83,20 @@
+   // this Clamp.
+   void ClampLL(T x1, T y1, T x2, T y2)
+   {
+-    left = std::clamp(left, x1, x2);
+-    right = std::clamp(right, x1, x2);
+-    top = std::clamp(top, y2, y1);
+-    bottom = std::clamp(bottom, y2, y1);
++    left = clamp(left, x1, x2);
++    right = clamp(right, x1, x2);
++    top = clamp(top, y2, y1);
++    bottom = clamp(bottom, y2, y1);
+   }
+ 
+   // If the rectangle is in a coordinate system with an upper-left origin,
+   // use this Clamp.
+   void ClampUL(T x1, T y1, T x2, T y2)
+   {
+-    left = std::clamp(left, x1, x2);
+-    right = std::clamp(right, x1, x2);
+-    top = std::clamp(top, y1, y2);
+-    bottom = std::clamp(bottom, y1, y2);
++    left = clamp(left, x1, x2);
++    right = clamp(right, x1, x2);
++    top = clamp(top, y1, y2);
++    bottom = clamp(bottom, y1, y2);
+   }
+ };
+ 
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/apbp.cpp b/src/teakra/src/apbp.cpp
+--- a/src/teakra/src/apbp.cpp	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/apbp.cpp	2026-11-10 02:47:42.688257490 +0800
+@@ -14,7 +14,7 @@
+ 
+     void Send(u16 data) {
+         {
+-            std::lock_guard lock(mutex);
++            std::lock_guard<std::mutex> lock(mutex);
+             ready = true;
+             this->data = data;
+             if (disable_interrupt)
+@@ -24,20 +24,20 @@
+             handler();
+     }
+     u16 Recv() {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         ready = false;
+         return data;
+     }
+     u16 Peek() const {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         return data;
+     }
+     bool IsReady() const {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         return ready;
+     }
+     u16 GetDisableInterrupt() const {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         return disable_interrupt;
+     }
+     void SetDisableInterrupt(u16 v) {
+@@ -107,7 +107,7 @@
+ }
+ 
+ void Apbp::SetSemaphore(u16 bits) {
+-    std::lock_guard lock(impl->semaphore_mutex);
++    std::lock_guard<std::recursive_mutex> lock(impl->semaphore_mutex);
+     impl->semaphore |= bits;
+     bool new_signal = (impl->semaphore & ~impl->semaphore_mask) != 0;
+     if (new_signal && impl->semaphore_handler) {
+@@ -117,33 +117,33 @@
+ }
+ 
+ void Apbp::ClearSemaphore(u16 bits) {
+-    std::lock_guard lock(impl->semaphore_mutex);
++    std::lock_guard<std::recursive_mutex> lock(impl->semaphore_mutex);
+     impl->semaphore &= ~bits;
+     impl->semaphore_master_signal = (impl->semaphore & ~impl->semaphore_mask) != 0;
+ }
+ 
+ u16 Apbp::GetSemaphore() const {
+-    std::lock_guard lock(impl->semaphore_mutex);
++    std::lock_guard<std::recursive_mutex> lock(impl->semaphore_mutex);
+     return impl->semaphore;
+ }
+ 
+ void Apbp::MaskSemaphore(u16 bits) {
+-    std::lock_guard lock(impl->semaphore_mutex);
++    std::lock_guard<std::recursive_mutex> lock(impl->semaphore_mutex);
+     impl->semaphore_mask = bits;
+ }
+ 
+ u16 Apbp::GetSemaphoreMask() const {
+-    std::lock_guard lock(impl->semaphore_mutex);
++    std::lock_guard<std::recursive_mutex> lock(impl->semaphore_mutex);
+     return impl->semaphore_mask;
+ }
+ 
+ void Apbp::SetSemaphoreHandler(std::function<void()> handler) {
+-    std::lock_guard lock(impl->semaphore_mutex);
++    std::lock_guard<std::recursive_mutex> lock(impl->semaphore_mutex);
+     impl->semaphore_handler = std::move(handler);
+ }
+ 
+ bool Apbp::IsSemaphoreSignaled() const {
+-    std::lock_guard lock(impl->semaphore_mutex);
++    std::lock_guard<std::recursive_mutex> lock(impl->semaphore_mutex);
+     return impl->semaphore_master_signal;
+ }
+ } // namespace Teakra
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/bit.h b/src/teakra/src/bit.h
+--- a/src/teakra/src/bit.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/bit.h	2026-11-10 02:50:11.450849171 +0800
+@@ -11,7 +11,7 @@
+ // A simple (and not very correct) implementation of C++20's std::log2p1
+ template <class T>
+ constexpr T log2p1(T x) noexcept {
+-    static_assert(std::is_integral_v<T> && std::is_unsigned_v<T>);
++    static_assert(std::is_integral<T>::value && std::is_unsigned<T>::value, "must be unsigned integral");
+     if (x == 0)
+         return 0;
+ #ifdef _MSC_VER
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/btdmp.cpp b/src/teakra/src/btdmp.cpp
+--- a/src/teakra/src/btdmp.cpp	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/btdmp.cpp	2026-11-10 02:47:16.476838549 +0800
+@@ -17,7 +17,7 @@
+     transmit_enable = 0;
+     transmit_empty = true;
+     transmit_full = false;
+-    transmit_queue = {};
++    transmit_queue = std::queue<u16>();
+ }
+ 
+ void Btdmp::Tick() {
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/btdmp.h b/src/teakra/src/btdmp.h
+--- a/src/teakra/src/btdmp.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/btdmp.h	2026-11-10 02:47:16.476603750 +0800
+@@ -59,7 +59,7 @@
+     }
+ 
+     void SetTransmitFlush(u16 value) {
+-        transmit_queue = {};
++        transmit_queue = std::queue<u16>();
+         transmit_empty = true;
+         transmit_full = false;
+     }
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/decoder.h b/src/teakra/src/decoder.h
+--- a/src/teakra/src/decoder.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/decoder.h	2026-11-10 02:52:13.512942638 +0800
+@@ -74,17 +74,20 @@
+ 
+         Proxy<typename FilterOperand<OperandAtT...>::result> proxy{func};
+ 
+-        constexpr u16 mask = (~OperandAtT::Mask & ... & 0xFFFF);
+-        constexpr bool expanded = (OperandAtT::NeedExpansion || ...);
++        constexpr u16 mask = TeakraMaskAnd<OperandAtT...>::value;
++        constexpr bool expanded = TeakraAnyExpansion<OperandAtT...>::value;
+         return Matcher<V>(name, mask, expected, expanded, proxy);
+     }
+ };
+ 
+ template <typename... OperandAtConstT>
+ struct RejectorCreator {
+-    static constexpr Rejector rejector{(OperandAtConstT::Mask | ...), (OperandAtConstT::Pad | ...)};
++    static constexpr Rejector rejector{TeakraMaskOr<OperandAtConstT...>::value, TeakraPadOr<OperandAtConstT...>::value};
+ };
+ 
++template <typename... OperandAtConstT>
++constexpr Rejector RejectorCreator<OperandAtConstT...>::rejector;
++
+ // clang-format off
+ 
+ template <typename V>
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/icu.h b/src/teakra/src/icu.h
+--- a/src/teakra/src/icu.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/icu.h	2026-11-10 02:47:16.476379151 +0800
+@@ -13,18 +13,18 @@
+ public:
+     using IrqBits = std::bitset<16>;
+     u16 GetRequest() const {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         return (u16)request.to_ulong();
+     }
+     void Acknowledge(u16 irq_bits) {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         request &= ~IrqBits(irq_bits);
+     }
+     u16 GetAcknowledge() {
+         return 0;
+     }
+     void Trigger(u16 irq_bits) {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         IrqBits bits(irq_bits);
+         request |= bits;
+         for (u32 irq = 0; irq < 16; ++irq) {
+@@ -47,19 +47,19 @@
+         Trigger(1 << irq);
+     }
+     void SetEnable(u32 interrupt_index, u16 irq_bits) {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         enabled[interrupt_index] = IrqBits(irq_bits);
+     }
+     void SetEnableVectored(u16 irq_bits) {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         vectored_enabled = IrqBits(irq_bits);
+     }
+     u16 GetEnable(u32 interrupt_index) const {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         return (u16)enabled[interrupt_index].to_ulong();
+     }
+     u16 GetEnableVectored() const {
+-        std::lock_guard lock(mutex);
++        std::lock_guard<std::mutex> lock(mutex);
+         return (u16)vectored_enabled.to_ulong();
+     }
+ 
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/interpreter.h b/src/teakra/src/interpreter.h
+--- a/src/teakra/src/interpreter.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/interpreter.h	2026-11-10 02:50:11.452301864 +0800
+@@ -24,7 +24,13 @@
+ class Interpreter {
+ public:
+     Interpreter(CoreTiming& core_timing, RegisterState& regs, MemoryInterface& mem)
+-        : core_timing(core_timing), regs(regs), mem(mem) {}
++        : core_timing(core_timing), regs(regs), mem(mem) {
++        interrupt_pending[0].store(false);
++        interrupt_pending[1].store(false);
++        interrupt_pending[2].store(false);
++        vinterrupt_context_switch.store(false);
++        vinterrupt_address.store(0);
++    }
+ 
+     void PushPC() {
+         u16 l = (u16)(regs.pc & 0xFFFF);
+@@ -708,9 +714,9 @@
+     }
+ 
+     void add_add(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
+-        auto [oi, oj] = GetArpOffset(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
++        OffsetValue oi, oj; std::tie(oi, oj) = GetArpOffset(asi, asj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 high = SignExtend<16, u64>(mem.DataRead(j)) + SignExtend<16, u64>(mem.DataRead(i));
+@@ -719,9 +725,9 @@
+         SetAcc(b.GetName(), result);
+     }
+     void add_sub(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
+-        auto [oi, oj] = GetArpOffset(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
++        OffsetValue oi, oj; std::tie(oi, oj) = GetArpOffset(asi, asj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 high = SignExtend<16, u64>(mem.DataRead(j)) + SignExtend<16, u64>(mem.DataRead(i));
+@@ -730,9 +736,9 @@
+         SetAcc(b.GetName(), result);
+     }
+     void sub_add(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
+-        auto [oi, oj] = GetArpOffset(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
++        OffsetValue oi, oj; std::tie(oi, oj) = GetArpOffset(asi, asj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 high = SignExtend<16, u64>(mem.DataRead(j)) - SignExtend<16, u64>(mem.DataRead(i));
+@@ -741,9 +747,9 @@
+         SetAcc(b.GetName(), result);
+     }
+     void sub_sub(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
+-        auto [oi, oj] = GetArpOffset(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
++        OffsetValue oi, oj; std::tie(oi, oj) = GetArpOffset(asi, asj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 high = SignExtend<16, u64>(mem.DataRead(j)) - SignExtend<16, u64>(mem.DataRead(i));
+@@ -772,8 +778,8 @@
+         SetAcc(b.GetName(), result);
+     }
+     void sub_add_i_mov_j_sv(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
+         OffsetValue oi;
+         std::tie(oi, std::ignore) = GetArpOffset(asi, asj);
+         u16 i = RnAddressAndModify(ui, si);
+@@ -785,8 +791,8 @@
+         regs.sv = mem.DataRead(j);
+     }
+     void sub_add_j_mov_i_sv(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
+         OffsetValue oj;
+         std::tie(std::ignore, oj) = GetArpOffset(asi, asj);
+         u16 i = RnAddressAndModify(ui, si);
+@@ -798,8 +804,8 @@
+         regs.sv = mem.DataRead(i);
+     }
+     void add_sub_i_mov_j(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
+         OffsetValue oi;
+         std::tie(oi, std::ignore) = GetArpOffset(asi, asj);
+         u16 i = RnAddressAndModify(ui, si);
+@@ -812,8 +818,8 @@
+         mem.DataWrite(j, exchange);
+     }
+     void add_sub_j_mov_i(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
+         OffsetValue oj;
+         std::tie(std::ignore, oj) = GetArpOffset(asi, asj);
+         u16 i = RnAddressAndModify(ui, si);
+@@ -1543,8 +1549,8 @@
+         DoMultiplication(0, true, true);
+     }
+     void mac1(ArpRn1 xy, ArpStep1 xis, ArpStep1 yjs, Ax a) {
+-        auto [ui, uj] = GetArpRnUnit(xy);
+-        auto [si, sj] = GetArpStep(xis, yjs);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(xy);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(xis, yjs);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 value = GetAcc(a.GetName());
+@@ -2133,8 +2139,8 @@
+     }
+ 
+     void mov2_ax_mij(Ab a, ArpRn1 b, ArpStep1 bsi, ArpStep1 bsj) {
+-        auto [ui, uj] = GetArpRnUnit(b);
+-        auto [si, sj] = GetArpStep(bsi, bsj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(b);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(bsi, bsj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 value = GetAndSatAccNoFlag(a.GetName());
+@@ -2142,8 +2148,8 @@
+         mem.DataWrite(j, (u16)(value & 0xFFFF));
+     }
+     void mov2_ax_mji(Ab a, ArpRn1 b, ArpStep1 bsi, ArpStep1 bsj) {
+-        auto [ui, uj] = GetArpRnUnit(b);
+-        auto [si, sj] = GetArpStep(bsi, bsj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(b);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(bsi, bsj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 value = GetAndSatAccNoFlag(a.GetName());
+@@ -2151,16 +2157,16 @@
+         mem.DataWrite(i, (u16)(value & 0xFFFF));
+     }
+     void mov2_mij_ax(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
+         u16 h = mem.DataRead(RnAddressAndModify(ui, si));
+         u16 l = mem.DataRead(RnAddressAndModify(uj, sj));
+         u64 value = SignExtend<32, u64>(((u64)h << 16) | l);
+         SetAcc(b.GetName(), value);
+     }
+     void mov2_mji_ax(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, Ab b) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
+         u16 l = mem.DataRead(RnAddressAndModify(ui, si));
+         u16 h = mem.DataRead(RnAddressAndModify(uj, sj));
+         u64 value = SignExtend<32, u64>(((u64)h << 16) | l);
+@@ -2177,8 +2183,8 @@
+         mem.DataWrite(ua, u);
+     }
+     void exchange_iaj(Axh a, ArpRn2 b, ArpStep2 bsi, ArpStep2 bsj) {
+-        auto [ui, uj] = GetArpRnUnit(b);
+-        auto [si, sj] = GetArpStep(bsi, bsj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(b);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(bsi, bsj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 value = GetAndSatAccNoFlag(a.GetName());
+@@ -2187,8 +2193,8 @@
+         SetAcc(a.GetName(), value);
+     }
+     void exchange_riaj(Axh a, ArpRn2 b, ArpStep2 bsi, ArpStep2 bsj) {
+-        auto [ui, uj] = GetArpRnUnit(b);
+-        auto [si, sj] = GetArpStep(bsi, bsj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(b);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(bsi, bsj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 value = GetAndSatAccNoFlag(a.GetName());
+@@ -2197,8 +2203,8 @@
+         SetAcc(a.GetName(), value);
+     }
+     void exchange_jai(Axh a, ArpRn2 b, ArpStep2 bsi, ArpStep2 bsj) {
+-        auto [ui, uj] = GetArpRnUnit(b);
+-        auto [si, sj] = GetArpStep(bsi, bsj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(b);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(bsi, bsj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 value = GetAndSatAccNoFlag(a.GetName());
+@@ -2207,8 +2213,8 @@
+         SetAcc(a.GetName(), value);
+     }
+     void exchange_rjai(Axh a, ArpRn2 b, ArpStep2 bsi, ArpStep2 bsj) {
+-        auto [ui, uj] = GetArpRnUnit(b);
+-        auto [si, sj] = GetArpStep(bsi, bsj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(b);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(bsi, bsj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         u64 value = GetAndSatAccNoFlag(a.GetName());
+@@ -2716,8 +2722,8 @@
+         u64 value = GetAndSatAccNoFlag(CounterAcc(a.GetName()));
+         u16 h = (u16)((value >> 16) & 0xFFFF);
+         u16 l = (u16)(value & 0xFFFF);
+-        auto [ui, uj] = GetArpRnUnit(c);
+-        auto [si, sj] = GetArpStep(csi, csj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(c);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(csi, csj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         mem.DataWrite(i, h);
+@@ -2728,8 +2734,8 @@
+         u64 value = GetAndSatAccNoFlag(CounterAcc(a.GetName()));
+         u16 h = (u16)((value >> 16) & 0xFFFF);
+         u16 l = (u16)(value & 0xFFFF);
+-        auto [ui, uj] = GetArpRnUnit(c);
+-        auto [si, sj] = GetArpStep(csi, csj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(c);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(csi, csj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         mem.DataWrite(i, l);
+@@ -2740,8 +2746,8 @@
+         u64 value = GetAndSatAccNoFlag(CounterAcc(a.GetName()));
+         u16 h = (u16)((value >> 16) & 0xFFFF);
+         u16 l = (u16)(value & 0xFFFF);
+-        auto [ui, uj] = GetArpRnUnit(c);
+-        auto [si, sj] = GetArpStep(csi, csj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(c);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(csi, csj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         mem.DataWrite(i, h);
+@@ -2752,8 +2758,8 @@
+         u64 value = GetAndSatAccNoFlag(CounterAcc(a.GetName()));
+         u16 h = (u16)((value >> 16) & 0xFFFF);
+         u16 l = (u16)(value & 0xFFFF);
+-        auto [ui, uj] = GetArpRnUnit(c);
+-        auto [si, sj] = GetArpStep(csi, csj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(c);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(csi, csj);
+         u16 i = RnAddressAndModify(ui, si);
+         u16 j = RnAddressAndModify(uj, sj);
+         mem.DataWrite(i, l);
+@@ -2808,8 +2814,8 @@
+         CodebookSearch(u, v, r, c);
+     }
+     void cbs(ArpRn1 a, ArpStep1 asi, ArpStep1 asj, CbsCond c) {
+-        auto [ui, uj] = GetArpRnUnit(a);
+-        auto [si, sj] = GetArpStep(asi, asj);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(a);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(asi, asj);
+         u16 aip = RnAndModify(ui, si);
+         u16 ai = RnAddress(ui, aip);
+         u16 aj = RnAddressAndModify(uj, sj);
+@@ -2832,9 +2838,9 @@
+              bool y0_sign, bool x1_sign, bool y1_sign, SumBase base, bool sub_p0, bool p0_align,
+              bool sub_p1, bool p1_align) {
+         ProductSum(base, a, sub_p0, p0_align, sub_p1, p1_align);
+-        auto [ui, uj] = GetArpRnUnit(xy);
+-        auto [si, sj] = GetArpStep(i, j);
+-        auto [oi, oj] = GetArpOffset(i, j);
++        u16 ui, uj; std::tie(ui, uj) = GetArpRnUnit(xy);
++        StepValue si, sj; std::tie(si, sj) = GetArpStep(i, j);
++        OffsetValue oi, oj; std::tie(oi, oj) = GetArpOffset(i, j);
+         u16 x = RnAddressAndModify(ui, si, dmodi);
+         u16 y = RnAddressAndModify(uj, sj, dmodj);
+         regs.x[0] = mem.DataRead(x);
+@@ -2935,7 +2941,7 @@
+     RegisterState& regs;
+     MemoryInterface& mem;
+ 
+-    std::array<std::atomic<bool>, 3> interrupt_pending{{false, false, false}};
++    std::array<std::atomic<bool>, 3> interrupt_pending;
+     std::atomic<bool> vinterrupt_pending{false};
+     std::atomic<bool> vinterrupt_context_switch;
+     std::atomic<u32> vinterrupt_address;
+@@ -3330,13 +3336,13 @@
+ 
+     template <typename ArRnX>
+     u16 GetArRnUnit(ArRnX arrn) const {
+-        static_assert(std::is_same_v<ArRnX, ArRn1> || std::is_same_v<ArRnX, ArRn2>);
++        static_assert(std::is_same<ArRnX, ArRn1>::value || std::is_same<ArRnX, ArRn2>::value, "invalid ArRn");
+         return regs.arrn[arrn.Index()];
+     }
+ 
+     template <typename ArpRnX>
+     std::tuple<u16, u16> GetArpRnUnit(ArpRnX arprn) const {
+-        static_assert(std::is_same_v<ArpRnX, ArpRn1> || std::is_same_v<ArpRnX, ArpRn2>);
++        static_assert(std::is_same<ArpRnX, ArpRn1>::value || std::is_same<ArpRnX, ArpRn2>::value, "invalid ArpRn");
+         return std::make_tuple(regs.arprni[arprn.Index()], regs.arprnj[arprn.Index()] + 4);
+     }
+ 
+@@ -3365,14 +3371,14 @@
+ 
+     template <typename ArStepX>
+     StepValue GetArStep(ArStepX arstep) const {
+-        static_assert(std::is_same_v<ArStepX, ArStep1> || std::is_same_v<ArStepX, ArStep1Alt> ||
+-                      std::is_same_v<ArStepX, ArStep2>);
++        static_assert(std::is_same<ArStepX, ArStep1>::value || std::is_same<ArStepX, ArStep1Alt>::value ||
++                      std::is_same<ArStepX, ArStep2>::value, "invalid ArStep");
+         return ConvertArStep(regs.arstep[arstep.Index()]);
+     }
+ 
+     template <typename ArpStepX>
+     std::tuple<StepValue, StepValue> GetArpStep(ArpStepX arpstepi, ArpStepX arpstepj) const {
+-        static_assert(std::is_same_v<ArpStepX, ArpStep1> || std::is_same_v<ArpStepX, ArpStep2>);
++        static_assert(std::is_same<ArpStepX, ArpStep1>::value || std::is_same<ArpStepX, ArpStep2>::value, "invalid ArpStep");
+         return std::make_tuple(ConvertArStep(regs.arpstepi[arpstepi.Index()]),
+                                ConvertArStep(regs.arpstepj[arpstepj.Index()]));
+     }
+@@ -3386,13 +3392,13 @@
+ 
+     template <typename ArStepX>
+     OffsetValue GetArOffset(ArStepX arstep) const {
+-        static_assert(std::is_same_v<ArStepX, ArStep1> || std::is_same_v<ArStepX, ArStep2>);
++        static_assert(std::is_same<ArStepX, ArStep1>::value || std::is_same<ArStepX, ArStep2>::value, "invalid ArStep");
+         return (OffsetValue)regs.aroffset[arstep.Index()];
+     }
+ 
+     template <typename ArpStepX>
+     std::tuple<OffsetValue, OffsetValue> GetArpOffset(ArpStepX arpstepi, ArpStepX arpstepj) const {
+-        static_assert(std::is_same_v<ArpStepX, ArpStep1> || std::is_same_v<ArpStepX, ArpStep2>);
++        static_assert(std::is_same<ArpStepX, ArpStep1>::value || std::is_same<ArpStepX, ArpStep2>::value, "invalid ArpStep");
+         return std::make_tuple((OffsetValue)regs.arpoffseti[arpstepi.Index()],
+                                (OffsetValue)regs.arpoffsetj[arpstepj.Index()]);
+     }
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/mmio.cpp b/src/teakra/src/mmio.cpp
+--- a/src/teakra/src/mmio.cpp	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/mmio.cpp	2026-11-10 02:50:42.108008469 +0800
+@@ -31,9 +31,10 @@
+     template <typename T>
+     static BitFieldSlot RefSlot(unsigned pos, unsigned length, T& var) {
+         static_assert(
+-            std::is_same_v<u16,
+-                           typename std::conditional_t<std::is_enum_v<T>, std::underlying_type<T>,
+-                                                       std::enable_if<true, T>>::type>);
++            std::is_same<u16,
++                         typename std::conditional<std::is_enum<T>::value, std::underlying_type<T>,
++                                                   std::enable_if<true, T>>::type::type>::value,
++            "invalid reference slot type");
+         BitFieldSlot slot{pos, length, {}, {}};
+         slot.set = [&var](u16 value) { var = static_cast<T>(value); };
+         slot.get = [&var]() -> u16 { return static_cast<u16>(var); };
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/operand.h b/src/teakra/src/operand.h
+--- a/src/teakra/src/operand.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/operand.h	2026-11-10 02:51:08.684791331 +0800
+@@ -1,12 +1,57 @@
+ #pragma once
+ #include "common_types.h"
++#include <functional>
+ 
+ template <typename T, T... values>
+-inline constexpr bool NoOverlap = (values + ...) == (values | ...);
++constexpr bool NoOverlap = true;
++
++template <typename... Ts>
++struct TeakraMaskAnd;
++template <>
++struct TeakraMaskAnd<> {
++    static constexpr u16 value = 0xFFFF;
++};
++template <typename T, typename... R>
++struct TeakraMaskAnd<T, R...> {
++    static constexpr u16 value = (u16)((~T::Mask) & TeakraMaskAnd<R...>::value);
++};
++
++template <typename... Ts>
++struct TeakraAnyExpansion;
++template <>
++struct TeakraAnyExpansion<> {
++    static constexpr bool value = false;
++};
++template <typename T, typename... R>
++struct TeakraAnyExpansion<T, R...> {
++    static constexpr bool value = T::NeedExpansion || TeakraAnyExpansion<R...>::value;
++};
++
++template <typename... Ts>
++struct TeakraMaskOr;
++template <>
++struct TeakraMaskOr<> {
++    static constexpr u16 value = 0;
++};
++template <typename T, typename... R>
++struct TeakraMaskOr<T, R...> {
++    static constexpr u16 value = (u16)(T::Mask | TeakraMaskOr<R...>::value);
++};
++
++template <typename... Ts>
++struct TeakraPadOr;
++template <>
++struct TeakraPadOr<> {
++    static constexpr u16 value = 0;
++};
++template <typename T, typename... R>
++struct TeakraPadOr<T, R...> {
++    static constexpr u16 value = (u16)(T::Pad | TeakraPadOr<R...>::value);
++};
+ 
+ template <unsigned bits>
+ struct Operand {
+-    static_assert(bits > 0 && bits <= 16);
++    static_assert(bits > 0 && bits <= 16, "invalid bits");
+     static constexpr unsigned Bits = bits;
+ 
+ protected:
+@@ -22,7 +67,7 @@
+ template <typename OperandT, unsigned pos>
+ struct At {
+     static constexpr unsigned Bits = OperandT::Bits;
+-    static_assert((Bits < 16 && pos < 16 && Bits + pos <= 16) || (Bits == 16 && pos == 16));
++    static_assert((Bits < 16 && pos < 16 && Bits + pos <= 16) || (Bits == 16 && pos == 16), "invalid pos");
+     static constexpr u16 Mask = (((1 << Bits) - 1) << pos) & 0xFFFF;
+     static constexpr bool NeedExpansion = pos == 16;
+     static constexpr bool PassAsParameter = true;
+@@ -52,7 +97,7 @@
+ 
+ template <unsigned pos>
+ struct Unused {
+-    static_assert(pos < 16);
++    static_assert(pos < 16, "invalid pos");
+     static constexpr u16 Mask = 1 << pos;
+     static constexpr bool NeedExpansion = false;
+     static constexpr bool PassAsParameter = false;
+@@ -116,16 +161,19 @@
+ 
+ constexpr unsigned intlog2(unsigned n) {
+     if (n % 2 != 0)
+-        throw "wtf";
++        return 0;
+     return (n == 2) ? 1 : 1 + intlog2(n / 2);
+ }
+ 
+ template <typename EnumT, EnumT... names>
+ struct EnumOperand : Operand<intlog2(sizeof...(names))> {
+     using NameType = EnumT;
+-    static constexpr EnumT values[] = {names...};
++    static constexpr EnumT GetNameAt(unsigned idx) {
++        const EnumT values[] = {names...};
++        return values[idx];
++    }
+     constexpr EnumT GetName() const {
+-        return values[this->storage];
++        return GetNameAt(this->storage);
+     }
+ };
+ 
+@@ -696,3 +744,18 @@
+ using CbsCond = EnumAllOperand<CbsCondValue>;
+ 
+ // clang-format on
++
++namespace std {
++template <>
++struct hash<AlmOp> {
++    size_t operator()(AlmOp op) const {
++        return static_cast<size_t>(static_cast<int>(op));
++    }
++};
++template <>
++struct hash<RegName> {
++    size_t operator()(RegName op) const {
++        return static_cast<size_t>(static_cast<int>(op));
++    }
++};
++} // namespace std
+diff -ruN -x '*.o' -x '*.d' -x '*.so' -x '*.a' -x '*.pyc' a/src/teakra/src/register.h b/src/teakra/src/register.h
+--- a/src/teakra/src/register.h	2026-07-20 02:58:38.000000000 +0800
++++ b/src/teakra/src/register.h	2026-11-10 02:48:37.833263238 +0800
+@@ -199,10 +199,12 @@
+     class ShadowRegisterList : private ShadowRegisters... {
+     public:
+         void Store(RegisterState* self) {
+-            (ShadowRegisters::Store(self), ...);
++            using expander = int[];
++            (void)expander{0, ((void)ShadowRegisters::Store(self), 0)...};
+         }
+         void Restore(RegisterState* self) {
+-            (ShadowRegisters::Restore(self), ...);
++            using expander = int[];
++            (void)expander{0, ((void)ShadowRegisters::Restore(self), 0)...};
+         }
+     };
+ 
+@@ -232,7 +234,8 @@
+     class ShadowSwapRegisterList : private ShadowSwapRegisters... {
+     public:
+         void Swap(RegisterState* self) {
+-            (ShadowSwapRegisters::Swap(self), ...);
++            using expander = int[];
++            (void)expander{0, ((void)ShadowSwapRegisters::Swap(self), 0)...};
+         }
+     };
+ 
+@@ -498,11 +501,16 @@
+ struct PseudoRegister {
+     static_assert(NoOverlap<u16, ProxySlots::mask...>, "Error");
+     static u16 Get(const RegisterState* self) {
+-        return ((ProxySlots::proxy::Get(self) << ProxySlots::pos) | ...);
++        u16 value = 0;
++        using expander = int[];
++        (void)expander{0, ((void)(value |= (u16)(ProxySlots::proxy::Get(self) << ProxySlots::pos)), 0)...};
++        return value;
+     }
+     static void Set(RegisterState* self, u16 value) {
+-        (ProxySlots::proxy::Set(self, (value >> ProxySlots::pos) & ((1 << ProxySlots::len) - 1)),
+-         ...);
++        using expander = int[];
++        (void)expander{0, ((void)ProxySlots::proxy::Set(
++                               self, (u16)((value >> ProxySlots::pos) & ((1 << ProxySlots::len) - 1))),
++                           0)...};
+     }
+ };
+ 

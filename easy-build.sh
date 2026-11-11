@@ -142,13 +142,14 @@ if [[ "${MODE}" = check ]]; then
 fi
 
 echo "Preparing the exact SDK, EmuELEC, and port revisions..."
-"${SCRIPT_DIR}/scripts/bootstrap-workspace.sh"
 if [[ "${MODE}" = setup ]]; then
+  "${SCRIPT_DIR}/scripts/bootstrap-workspace.sh"
   echo "Setup complete. Run ./easy-build.sh when you are ready for the full build."
   exit 0
 fi
 
 echo "Starting the full build. This can take roughly 1-3 hours on a typical PC."
+# build-workspace prepares sources itself; do not bootstrap the same tree twice.
 "${SCRIPT_DIR}/scripts/build-workspace.sh"
 
 echo
