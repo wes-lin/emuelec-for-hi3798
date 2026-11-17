@@ -228,6 +228,29 @@ for patch in \
   fi
 done
 
+# The mGBA audio fix must stay wired in.  Without it the core advertises the
+# GBA hardware's runtime-varying sample rate, RetroArch tears down and reopens
+# ALSA on every SOUNDBIAS change, and on this board the reopen fails, leaving
+# the core permanently silent.  It is applied with --fuzz=0 so drift against the
+# pinned archive stops the build instead of silently shipping silent audio.
+MGBA_AUDIO_PATCH="${HISTB_DIR}/patches/mGBA-Fixed-Sample-Rate-HiSTB.patch"
+grep -Fq 'mGBA-Fixed-Sample-Rate-HiSTB.patch' \
+  "${HISTB_DIR}/components/build-libretro-cores.sh"
+grep -Fq -- '--fuzz=0' "${HISTB_DIR}/components/build-libretro-cores.sh"
+grep -Fq '#define MGBA_FIXED_SAMPLE_RATE 32768' "${MGBA_AUDIO_PATCH}"
+grep -Fq 'mAudioResamplerSetSource(&audioResampler, buffer,' "${MGBA_AUDIO_PATCH}"
+grep -Fq 'mAudioResamplerProcess(&audioResampler);' "${MGBA_AUDIO_PATCH}"
+grep -Fq 'mINTERPOLATOR_SINC' "${MGBA_AUDIO_PATCH}"
+# The frontend must never be told to reopen its audio device from
+# _audioRateChanged(), otherwise the silence comes back.
+grep -Fq -- $'-\tenvironCallback(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &info);' \
+  "${MGBA_AUDIO_PATCH}"
+if grep -Fq -- $'+\tenvironCallback(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO' \
+  "${MGBA_AUDIO_PATCH}"; then
+  echo "mGBA audio patch still emits SET_SYSTEM_AV_INFO from _audioRateChanged()" >&2
+  exit 1
+fi
+
 grep -Fq 'EmulationStation-OptionalSplash-HiSTB.patch' "${HISTB_DIR}/components/build-emulationstation.sh"
 grep -Fq 'path == ":/splash.xml" || path == ":/gamesplash.xml"' \
   "${HISTB_DIR}/patches/EmulationStation-OptionalSplash-HiSTB.patch"

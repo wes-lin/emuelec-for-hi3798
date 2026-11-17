@@ -203,6 +203,14 @@ MGBA_SOURCE="$(prepare_source mgba \
   "mgba-${MGBA_COMMIT}")"
 patch -d "${MGBA_SOURCE}" -p1 --forward --batch \
   < "${SCRIPT_DIR}/patches/mGBA-GCC-Werror-Feature-Gate.patch"
+# GBA audio hardware changes its sample rate at runtime (SOUNDBIAS), and
+# forwarding that to the frontend makes RetroArch reopen ALSA -- which fails on
+# this board and leaves the core permanently silent.  The patch pins the
+# advertised rate and resamples inside the core instead.  It applies with zero
+# fuzz against the pinned archive above, so a failure here means the source was
+# not what we think it is and the build must stop rather than ship silent audio.
+patch -d "${MGBA_SOURCE}" -p1 --forward --batch --fuzz=0 \
+  < "${SCRIPT_DIR}/patches/mGBA-Fixed-Sample-Rate-HiSTB.patch"
 MGBA_BUILD="${MGBA_SOURCE}/build-histb-libretro"
 "${CMAKE_BIN}" -S "${MGBA_SOURCE}" -B "${MGBA_BUILD}" \
   -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR="${HISTB_LIBRETRO_PROCESSOR}" \

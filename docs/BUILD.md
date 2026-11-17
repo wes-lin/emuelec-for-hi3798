@@ -482,6 +482,23 @@ MV200 的 BSP 使用 binutils 2.25，其 AArch64 汇编器不接受 `lr` 作为�
 | `port/patches/gpsp-AArch64-lr-register-alias.patch`         | 把 gpsp arm64 后端中的 `lr` 改为架构名 `x30`       |
 | `port/patches/PCSX-ReARMed-AArch64-lr-register-alias.patch` | 把 pcsx_rearmed arm64 linkage 中的 `lr` 改为 `x30` |
 
+### 7.3.4 MV200 的 mGBA 固定采样率修复
+
+mGBA 的 GBA 音频硬件会在运行时改变采样率（`SOUNDBIAS` 分辨率变化会让核心在
+32917 Hz 与 65835 Hz 之间切换），上游 libretro 层每次变化都通过
+`RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO` 通知前端。RetroArch 收到后会销毁并重开
+音频驱动，而在本板卡上 ALSA 重开失败，核心此后**永久静音**。
+
+`port/patches/mGBA-Fixed-Sample-Rate-HiSTB.patch` 把对前端上报的采样率固定为
+32768 Hz，并在核心内部用 sinc 重采样把硬件当前的实际采样率转换过去；同时
+`_audioRateChanged()` 不再发送 `SET_SYSTEM_AV_INFO`，`retro_deinit()` 释放重采样器。
+GB/GBC 仍上报其恒定的 131072 Hz。
+
+该补丁由 `components/build-libretro-cores.sh` 在 mGBA 解包后以 `--fuzz=0` 应用：
+补丁是针对 `cache/sources/mgba-<commit>.tar.gz` 逐字节校验过的源码生成的，一旦
+源码或补丁漂移就立即构建失败，而不是静默产出无声核心。`port/tests/test-multicore-config.sh`
+会校验构建脚本仍然引用该补丁、补丁仍然包含固定采样率与重采样调用。
+
 11 个核心（fceumm、gambatte、gpsp、mgba、melonds、picodrive、snes9x2010、
 mednafen_pce_fast、pcsx_rearmed、fbneo、mame2003_plus）均已在本仓库的 MV200
 配置下完整编译，并通过 ELF ABI（ELF64 AArch64）、GLIBC 与 libretro 入口符号检查。

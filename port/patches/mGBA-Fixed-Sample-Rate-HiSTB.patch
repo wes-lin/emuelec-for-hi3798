@@ -1,0 +1,208 @@
+Fix GBA audio going permanently silent on the Hi3798MV200 port.
+
+mGBA's GBA audio hardware can change its sample rate at runtime: a SOUNDBIAS
+resolution change flips the core between 32917 Hz and 65835 Hz, and the
+libretro platform layer forwarded every change to the frontend via
+RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO.  RetroArch reacts by tearing down and
+reopening its audio driver, and on this board the ALSA reopen fails, so the
+core stays silent for the rest of the session.
+
+Report one fixed rate (32768 Hz) for GBA and resample internally instead, so
+the frontend never has a reason to reopen its device.  Sinc interpolation is
+used because a SOUNDBIAS change decimates 2:1 and linear interpolation would
+fold the high band back into the audible range.  GB/GBC keeps reporting its
+constant 131072 Hz.
+
+Also stop emitting SET_SYSTEM_AV_INFO from _audioRateChanged() for the same
+reason, and release the resampler in retro_deinit() so switching cores does
+not leak it.
+
+--- a/src/platform/libretro/libretro.c
++++ b/src/platform/libretro/libretro.c
+@@ -5,6 +5,9 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ #include "libretro.h"
+ 
++#include <stdio.h>
++#include <stdlib.h>
++
+ #include <mgba-util/common.h>
+ 
+ #include <mgba/core/cheats.h>
+@@ -23,6 +26,8 @@
+ #include <mgba/gba/interface.h>
+ #include <mgba/internal/gba/gba.h>
+ #endif
++#include <mgba-util/audio-buffer.h>
++#include <mgba-util/audio-resampler.h>
+ #include <mgba-util/memory.h>
+ #include <mgba-util/vfs.h>
+ 
+@@ -105,6 +110,19 @@
+ static int32_t audioLowPassLeftPrev = 0;
+ static int32_t audioLowPassRightPrev = 0;
+ 
++/* GBA audio runs at a rate the emulated game can change at runtime
++ * (SOUNDBIAS resolution, and the 32.768 kHz default).  Libretro cannot
++ * change the frontend's sample rate after startup: RetroArch tears down
++ * and reopens its audio driver on RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO,
++ * and on this Hi3798MV200 port the ALSA reopen fails, leaving the core
++ * silent.  Report one fixed rate to the frontend and resample internally
++ * instead, so the frontend never has a reason to reopen its device. */
++#define MGBA_FIXED_SAMPLE_RATE 32768
++static struct mAudioResampler audioResampler;
++static struct mAudioBuffer audioResampleBuffer;
++static bool audioResamplerInitDone = false;
++
++
+ static const int keymap[] = {
+ 	RETRO_DEVICE_ID_JOYPAD_A,
+ 	RETRO_DEVICE_ID_JOYPAD_B,
+@@ -422,9 +440,15 @@
+ 	core->baseVideoSize(core, &width, &height);
+ 	info->geometry.max_width = width;
+ 	info->geometry.max_height = height;
+-
+ 	info->timing.fps = core->frequency(core) / (float) core->frameCycles(core);
+-	info->timing.sample_rate = core->audioSampleRate(core);
++	/* GBA content can change its internal rate mid-frame (SOUNDBIAS), so
++	 * always advertise the fixed rate we actually deliver.  GB/GBC is a
++	 * constant 131072 Hz, which the frontend is free to pick up. */
++	if (core->platform(core) == mPLATFORM_GBA) {
++		info->timing.sample_rate = MGBA_FIXED_SAMPLE_RATE;
++	} else {
++		info->timing.sample_rate = core->audioSampleRate(core);
++	}
+ }
+ 
+ void retro_init(void) {
+@@ -522,6 +546,13 @@
+ 	audioSampleBufferSize = 0;
+ 	audioSamplesPerFrameAvg = 0.0f;
+ 
++	if (audioResamplerInitDone) {
++		mAudioResamplerDeinit(&audioResampler);
++		mAudioBufferDeinit(&audioResampleBuffer);
++		audioResamplerInitDone = false;
++	}
++
++
+ 	if (sensorStateCallback) {
+ 		sensorStateCallback(0, RETRO_SENSOR_ACCELEROMETER_DISABLE, EVENT_RATE);
+ 		sensorStateCallback(0, RETRO_SENSOR_GYROSCOPE_DISABLE, EVENT_RATE);
+@@ -620,29 +651,48 @@
+ #ifdef M_CORE_GBA
+ 	if (core->platform(core) == mPLATFORM_GBA) {
+ 		struct mAudioBuffer *buffer = core->getAudioBuffer(core);
+-		int samplesAvail            = mAudioBufferAvailable(buffer);
+-		if (samplesAvail > 0) {
+-			/* Update 'running average' of number of
+-			 * samples per frame.
+-			 * Note that this is not a true running
+-			 * average, but just a leaky-integrator/
+-			 * exponential moving average, used because
+-			 * it is simple and fast (i.e. requires no
+-			 * window of samples). */
+-			audioSamplesPerFrameAvg = (SAMPLES_PER_FRAME_MOVING_AVG_ALPHA * (float)samplesAvail) +
+-					((1.0f - SAMPLES_PER_FRAME_MOVING_AVG_ALPHA) * audioSamplesPerFrameAvg);
+-			size_t samplesToRead = (size_t)(audioSamplesPerFrameAvg);
+-			/* Resize audio output buffer, if required */
+-			if (audioSampleBufferSize < (samplesToRead * 2)) {
+-				audioSampleBufferSize = (samplesToRead * 2);
+-				audioSampleBuffer     = realloc(audioSampleBuffer, audioSampleBufferSize * sizeof(int16_t));
+-			}
+-			int produced = mAudioBufferRead(buffer, audioSampleBuffer, samplesToRead);
+-			if (produced > 0) {
+-				if (audioLowPassEnabled) {
+-					_audioLowPassFilter(audioSampleBuffer, produced);
++		if (audioResamplerInitDone) {
++			/* Convert whatever rate the GBA audio hardware currently runs
++			 * at (32917 Hz, 65835 Hz after a SOUNDBIAS resolution change,
++			 * ...) into the single fixed rate we advertised to the
++			 * frontend.  Sinc interpolation also anti-aliases the 2:1
++			 * decimation instead of folding high frequencies back. */
++			mAudioResamplerSetSource(&audioResampler, buffer,
++			                         core->audioSampleRate(core), true);
++			mAudioResamplerProcess(&audioResampler);
++
++			int samplesAvail = mAudioBufferAvailable(&audioResampleBuffer);
++			if (samplesAvail > 0) {
++				/* Update 'running average' of number of
++				 * samples per frame.
++				 * Note that this is not a true running
++				 * average, but just a leaky-integrator/
++				 * exponential moving average, used because
++				 * it is simple and fast (i.e. requires no
++				 * window of samples). */
++				audioSamplesPerFrameAvg = (SAMPLES_PER_FRAME_MOVING_AVG_ALPHA * (float)samplesAvail) +
++						((1.0f - SAMPLES_PER_FRAME_MOVING_AVG_ALPHA) * audioSamplesPerFrameAvg);
++				size_t samplesToRead = (size_t)(audioSamplesPerFrameAvg);
++				if (samplesToRead < 1) {
++					samplesToRead = 1;
++				}
++				/* Resize audio output buffer, if required */
++				if (audioSampleBufferSize < (samplesToRead * 2)) {
++					int16_t* resized = realloc(audioSampleBuffer, samplesToRead * 2 * sizeof(int16_t));
++					if (resized) {
++						audioSampleBuffer     = resized;
++						audioSampleBufferSize = (samplesToRead * 2);
++					} else {
++						samplesToRead = audioSampleBufferSize / 2;
++					}
++				}
++				int produced = mAudioBufferRead(&audioResampleBuffer, audioSampleBuffer, samplesToRead);
++				if (produced > 0) {
++					if (audioLowPassEnabled) {
++						_audioLowPassFilter(audioSampleBuffer, produced);
++					}
++					audioCallback(audioSampleBuffer, (size_t)produced);
+ 				}
+-				audioCallback(audioSampleBuffer, (size_t)produced);
+ 			}
+ 		}
+ 	}
+@@ -883,7 +933,7 @@
+ 		 * to nominal number of samples per frame.
+ 		 * Buffer will be resized as required in
+ 		 * retro_run(). */
+-		size_t audioSamplesPerFrame = (size_t)((float) core->audioSampleRate(core) * (float) core->frameCycles(core) /
++		size_t audioSamplesPerFrame = (size_t)((float) MGBA_FIXED_SAMPLE_RATE * (float) core->frameCycles(core) /
+ 			(float)core->frequency(core));
+ 		audioSampleBufferSize  = ceil(audioSamplesPerFrame) * 2;
+ 		audioSampleBuffer = malloc(audioSampleBufferSize * sizeof(int16_t));
+@@ -900,6 +950,15 @@
+ 			internalAudioBufferSize = 0x4000;
+ 		}
+ 		core->setAudioBufferSize(core, internalAudioBufferSize);
++
++		/* Destination ring buffer for the fixed-rate output.  Deeper than
++		 * one frame so a slow frame cannot starve the frontend. */
++		size_t resampledBufferSize = audioSamplesPerFrame * 4 + GB_SAMPLES;
++		mAudioBufferInit(&audioResampleBuffer, resampledBufferSize, 2);
++		mAudioResamplerInit(&audioResampler, mINTERPOLATOR_SINC);
++		mAudioResamplerSetDestination(&audioResampler, &audioResampleBuffer,
++		                              MGBA_FIXED_SAMPLE_RATE);
++		audioResamplerInitDone = true;
+ 	} else
+ 	#endif
+ 	{
+@@ -1249,11 +1308,16 @@
+ 	}
+ }
+ 
++/* GBA games can change the audio hardware rate at runtime (SOUNDBIAS
++ * resolution changes make the core flip between 32917 Hz and 65835 Hz).
++ * Forwarding that to the frontend via RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO
++ * forces RetroArch to tear down and reopen its ALSA device, which fails on
++ * this board and silences the core for the rest of the session.  Keep the
++ * frontend on one fixed rate instead; the resampler in retro_run() adapts
++ * whatever the core currently produces. */
+ static void _audioRateChanged(struct mAVStream* stream, unsigned rate) {
+ 	UNUSED(stream);
+-	struct retro_system_av_info info;
+-	retro_get_system_av_info(&info);
+-	environCallback(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &info);
++	UNUSED(rate);
+ }
+ 
+ static void _setRumble(struct mRumbleIntegrator* rumble, float level) {

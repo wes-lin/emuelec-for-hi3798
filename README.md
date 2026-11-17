@@ -208,6 +208,12 @@ pcsx_rearmed 的 64 位后端需要把 `lr` 汇编别名改写为 `x30`（binuti
 限制），对应补丁位于 `port/patches/`，构建时自动应用；11 个核心均已实测可在
 MV200 下编译并通过 ABI 检查。
 
+mGBA 在 MV200 上另有一个音频修复：GBA 音频硬件会在运行时改变采样率，
+上游 libretro 层每次都通知前端，RetroArch 会因此重开 ALSA 并在本板卡上失败，
+导致核心永久静音。`port/patches/mGBA-Fixed-Sample-Rate-HiSTB.patch` 把上报
+采样率固定为 32768 Hz 并在核心内部重采样，构建时以 `--fuzz=0` 应用，源码或
+补丁一旦漂移即构建失败。详见 `docs/BUILD.md` 第 7.3.4 节。
+
 已经成功完成过一次完整 SDK 构建后，可以只重建核心和 TF 包：
 
 ```bash
