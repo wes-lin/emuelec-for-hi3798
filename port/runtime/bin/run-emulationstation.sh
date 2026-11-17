@@ -183,14 +183,8 @@ if [ -d "${THEME_ROOT}" ]; then
     fi
 fi
 
-for diagnostic in "${RUNTIME_ROOT}"/share/emulationstation/diagnostics/*.sh; do
-    [ -f "${diagnostic}" ] || continue
-    destination=${STATE_ROOT}/diagnostics/$(basename "${diagnostic}")
-    if [ ! -f "${destination}" ]; then
-        cp "${diagnostic}" "${destination}"
-        chmod 0755 "${destination}"
-    fi
-done
+# Diagnostics remain available over SSH; never seed test programs into the
+# player's game library. Existing user files in the directory are preserved.
 
 export HISTB_EE_ROOT=${RUNTIME_ROOT}
 export HISTB_STORAGE_ROOT=${STORAGE_ROOT}

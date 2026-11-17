@@ -282,7 +282,6 @@ expected = {
     "pgm": "fbneo",
     "pgm2": "fbneo",
     "famicom": "fceumm",
-    "diagnostics": None,
     "tf-nes": "fceumm",
     "tf-snes": "snes9x2010",
     "tf-gb": "gambatte",
