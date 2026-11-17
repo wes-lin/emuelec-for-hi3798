@@ -6,6 +6,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../env.sh
 source "${SCRIPT_DIR}/env.sh" >/dev/null
 
+if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+    exec "${SCRIPT_DIR}/packaging/package-images.sh" "$@"
+fi
+
 ROOTFS_IMAGE="${HISTB_ROOTFS_IMAGE}"
 IMAGE_INFO="${HISTB_WORK_ROOT}/artifacts/rootfs-image-info.txt"
 IMAGE_AUDIT="${HISTB_WORK_ROOT}/artifacts/rootfs-image-audit.txt"

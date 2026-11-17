@@ -25,17 +25,13 @@ fi
 WORK="${HISTB_KERNEL_612_WORK}"
 KMOD="${HISTB_KERNEL_612_KMOD}"
 
-# kernel-candidate layout, or the extracted release tarball.
-CANDIDATE="$(find "${HISTB_KERNEL_612_SDK}/out/hi3798mv200_6.12" -maxdepth 3 \
-  -type d -name kernel-candidate -path '*/release-*/*' -print 2>/dev/null |
-  LC_ALL=C sort | tail -n 1)"
-if [[ -f "${WORK}/bundle/kernel.config" ]]; then
-  CANDIDATE="${WORK}/bundle"
-fi
-if [[ -z "${CANDIDATE}" || ! -d "${CANDIDATE}/modules" ]]; then
-  echo "stage-kmod: no kernel-candidate modules found; run build-kernel.sh first" >&2
+# Modules must come from the exact package that supplied the staged Image.
+CANDIDATE="${HISTB_PLATFORM_WORK:-${HISTB_KERNEL_612_SDK}/out/hi3798mv200_6.12/platform}/bookworm/kernel-candidate"
+python3 "${HISTB_KERNEL_612_SDK}/scripts/kernel612/build/common-profile.py" check --candidate "${CANDIDATE}"
+cmp "${HISTB_KERNEL_612_IMAGE}" "${CANDIDATE}/hi_kernel.bin" || {
+  echo "kernel/module package changed; run the SDK build.sh and stage-kernel.sh again" >&2
   exit 1
-fi
+}
 
 mkdir -p "${KMOD}"
 

@@ -40,6 +40,14 @@ verify_sha256() {
 }
 verify_sha256 "${SDK_CONFIG_SOURCE}" "${SDK_CONFIG_SHA256}" "pinned SDK configuration"
 
+if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+  # SDK owns the board config, partitions, bootloader and boot environment.
+  # The application may stage rootfs integration but must not overwrite them.
+  python3 "${HISTB_KERNEL_612_SDK}/scripts/kernel612/build/common-profile.py" check \
+    --candidate "${HISTB_PLATFORM_WORK:-${HISTB_KERNEL_612_SDK}/out/hi3798mv200_6.12/platform}/bookworm/kernel-candidate"
+  SDK_ACTIVE_CONFIG_LABEL=sdk-common
+  SDK_ACTIVE_CONFIG_SHA256=$(sha256sum "${SDK_BOARD_CONFIG}" | awk '{print $1}')
+else
 if [[ -n "${HISTB_SDK_TARGET_CONFIG_REL}" ]]; then
   # Target-owned configuration set.  The pinned upstream file above only proves
   # the SDK tree is the expected release; the installed board config, eMMC
@@ -82,6 +90,13 @@ if [[ -n "${HISTB_SDK_TARGET_CONFIG_REL}" ]]; then
     echo "target-owned bootargs are missing: ${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" >&2
     exit 1
   }
+  if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+    cmp "${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" \
+      "${HISTB_KERNEL_612_SDK}/configs/hi3798mv200/prebuilts/emmc_bootargs.txt" || {
+      echo "6.12 bootargs snapshot differs from canonical SDK bootargs" >&2
+      exit 1
+    }
+  fi
   install -m 0644 "${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" \
     "${SDK_PREBUILTS_DIR}/emmc_bootargs.txt"
   verify_sha256 "${SDK_PREBUILTS_DIR}/emmc_partitions.xml" \
@@ -106,6 +121,7 @@ else
     "${SDK_BOARD_CONFIG}"
   grep -qx "CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}" "${SDK_BOARD_CONFIG}"
 fi
+fi
 
 [[ -f "${SDK_PATCH}" ]] || {
   echo "SDK rootbox patch is missing: ${SDK_PATCH}" >&2
@@ -125,7 +141,7 @@ else
   exit 1
 fi
 
-if [[ -n "${SDK_FASTBOOT_PATCH}" ]]; then
+if [[ "${HISTB_KERNEL_612}" != 1 && -n "${SDK_FASTBOOT_PATCH}" ]]; then
   # MV200 only: enable the hush parser so the stored bootcmd can probe for a
   # USB stick with `if fatload usb ...` and fall back to eMMC.
   [[ -f "${SDK_FASTBOOT_PATCH}" ]] || {
@@ -174,56 +190,7 @@ if [[ -n "${SDK_FASTBOOT_PATCH}" ]]; then
   # drivers are the ones that matter.  Both copies are pinned because
   # source/kernel/Makefile copies linux-4.4.y.patch over linux-4.4.y on every
   # make invocation, and that copy is what the defconfig target reads.
-  if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
-    # 6.12 is built by port/kernel-612/build-kernel.sh, which makes USB XHCI
-    # built in and strips the Debian initramfs from the Image.  Touching the
-    # 4.4 defconfig here would only mask a wrong HISTB_SDK_ROOT.
-    for required in \
-        "${HISTB_SDK_ROOT}/source/kernel/linux-6.12.y/Makefile" \
-        "${HISTB_SDK_ROOT}/source/kernel/linux-6.12.y/scripts/config" \
-        "${HISTB_SDK_ROOT}/cfg.mak.6.12"; do
-      [[ -f "${required}" ]] || {
-        echo "6.12 kernel source tree is incomplete: ${required}" >&2
-        echo "  HISTB_SDK_ROOT=${HISTB_SDK_ROOT}" >&2
-        echo "  select the ported 6.12 SDK tree for HISTB_KERNEL_SERIES=6.12" >&2
-        exit 1
-      }
-    done
 
-    KERNEL_CANDIDATE="$(find "${HISTB_SDK_ROOT}/out/hi3798mv200_6.12" -maxdepth 3 \
-      -type d -name kernel-candidate -path '*/release-*/*' -print 2>/dev/null |
-      LC_ALL=C sort | tail -n 1)"
-    [[ -n "${KERNEL_CANDIDATE}" ]] || {
-      echo "no 6.12 kernel candidate found under ${HISTB_SDK_ROOT}/out/hi3798mv200_6.12" >&2
-      exit 1
-    }
-    for required in "${KERNEL_CANDIDATE}/kernel.config" \
-                    "${KERNEL_CANDIDATE}/hi3798mv200-hisielec.dtb" \
-                    "${KERNEL_CANDIDATE}/modules" "${KERNEL_CANDIDATE}/gpu"; do
-      [[ -e "${required}" ]] || {
-        echo "6.12 kernel candidate is incomplete: ${required}" >&2
-        exit 1
-      }
-    done
-    candidate_release="$(cat "${KERNEL_CANDIDATE}/kernel-release.txt" 2>/dev/null | tr -d '[:space:]')"
-    [[ "${candidate_release}" = "${HISTB_KERNEL_612_RELEASE}" ]] || {
-      echo "6.12 kernel candidate release '${candidate_release}' does not match ${HISTB_KERNEL_612_RELEASE}" >&2
-      echo "  override HISTB_KERNEL_612_RELEASE/HISTB_KERNEL_612_LOCALVERSION to match the modules" >&2
-      exit 1
-    }
-    for module in "${KERNEL_CANDIDATE}/modules/hi_fb.ko" "${KERNEL_CANDIDATE}/gpu/mali.ko"; do
-      [[ -f "${module}" ]] || {
-        echo "6.12 kernel candidate is missing ${module}" >&2
-        exit 1
-      }
-      vermagic="$(grep -a -o -m1 'vermagic=[^ ]*' "${module}" 2>/dev/null || true)"
-      [[ "${vermagic#vermagic=}" = "${HISTB_KERNEL_612_RELEASE}" ]] || {
-        echo "6.12 module ${module} vermagic '${vermagic#vermagic=}' does not match ${HISTB_KERNEL_612_RELEASE}" >&2
-        exit 1
-      }
-    done
-    echo "6.12 kernel candidate: ${KERNEL_CANDIDATE} (${candidate_release})"
-  else
     for defconfig in \
         "${HISTB_SDK_ROOT}/source/kernel/linux-4.4.y.patch/arch/arm64/configs/hi3798mv200_defconfig" \
         "${HISTB_SDK_ROOT}/source/kernel/linux-4.4.y/arch/arm64/configs/hi3798mv200_defconfig"; do
@@ -246,7 +213,6 @@ if [[ -n "${SDK_FASTBOOT_PATCH}" ]]; then
         }
       done
     done
-  fi
 fi
 
 grep -Fq 'HISTB_EMUELEC_ROOTFS_OVERLAY ?= $(HISTB_EMUELEC_TOOL_ROOT)/rootfs-overlay' \
@@ -326,7 +292,7 @@ SPARSE_CHECK_DEST="${HISTB_SDK_ROOT}/source/rootfs/scripts/check_sparse_ext4.py"
   exit 1
 }
 mkdir -p "$(dirname "${SPARSE_CHECK_DEST}")"
-if ! cmp -s "${SPARSE_CHECK_SOURCE}" "${SPARSE_CHECK_DEST}"; then
+if [[ "${HISTB_KERNEL_612}" != 1 ]] && ! cmp -s "${SPARSE_CHECK_SOURCE}" "${SPARSE_CHECK_DEST}"; then
   install -m 0755 "${SPARSE_CHECK_SOURCE}" "${SPARSE_CHECK_DEST}"
 fi
 [[ -x "${SPARSE_CHECK_DEST}" ]] || {

@@ -1,10 +1,35 @@
 # 从零开始编译（详细操作手册）
 
+6.12 完整系统统一入口：在项目根目录执行 `bash build.sh`，先用 `bash build.sh --plan` 查看顺序。
+公共 SDK 自动作为依赖构建；`--reuse-sdk --reuse-emuelec` 可复用已有编译产物并重新组装镜像。
+详见 [SDK 统一构建](../../HiSTBLinuxV100R005C00SPC060-6.12/docs/build.md)。下面的旧入口及默认 4.4/MV100 说明不用于此统一构建。
+
+当前 6.12 构建以 SDK 的 `histb-common-v1` 为准：SDK 日期后缀、无固定根 initramfs、统一 Logo 保护与 USB → TF → eMMC 顺序。EmuELEC 直接复制同批内核和模块；下文旧版独立内核构建描述仅供历史参考。
+
 这份手册面向第一次编译本项目的人：不需要懂交叉编译、SDK 或 Linux 内核，
 按顺序照做即可。每一步都写了"应该看到什么"和"出错了怎么办"。
 
 如果只想知道最短路径，看 [第 0 节](#0-最短路径)；编译报错时直接跳到
 [第 11 节 常见错误对照表](#11-常见错误对照表)。
+
+6.12 当前发布使用 `packaging/package-images.sh`，输出
+`artifacts/images/emuelec/partitions/` 与唯一 `emuelec-mv200.img`，USB/TF 通用。
+普通分区镜像、sparse 转换、ext4 扩容校验和整盘布局均委托 SDK
+`scripts/images/package.py`。
+
+**ROM 只写进 USB/TF 整盘镜像。** `EMUELEC_ROMS_TAR` 默认指向工作区根目录的
+`roms.tar.gz`（内容为 `roms/<平台>/...`），打包整盘镜像时解包写入 p2 的
+`/storage/roms` 并把 p2 扩到足够容量；`partitions/`（eMMC 烧写包）和发布用
+raw `rootfs.ext4` 始终不含 ROM。只输出 eMMC 包时（如 `OUTPUTS=partitions`）
+ROM 归档根本不会被读取；`EMUELEC_ROMS_TAR=none` 可生成无 ROM 的整盘镜像。
+
+带 ROM 的整盘镜像通常 10 GiB 以上，注入过程刻意只做必要检查：ROM 树单次遍历
+（同时统计并生成 `debugfs` 命令）、扩容不做额外整盘 `e2fsck`、写入后只校验
+`debugfs` 错误流与顶层目录、rootfs 直接流式拷进 p2 且跳过镜像自身的 `.sha256`。
+发布目录的 `SHA256SUMS` 是唯一一次完整读取。详见
+[SDK 文档的「USB/TF 镜像内置 ROM」](../../HiSTBLinuxV100R005C00SPC060-6.12/docs/build.md#usbtf-镜像内置-rom)。
+
+下文 `usb-boot/*-usb.img` 仅是 4.4 历史流程。
 
 ## 目录
 
@@ -380,15 +405,15 @@ SDK 为 2，SDL2/RetroArch/模拟器核心为 4，EmulationStation 为 8。设�
 export HISTB_TARGET=mv200
 ```
 
-| 项               | `mv100`（默认）                | `mv200`                           |
-| ---------------- | ------------------------------ | --------------------------------- |
-| SoC / 板级目录   | `hi3798mv100` / `hi3798mdmo1g` | `hi3798mv200` / `hi3798mv2dmo`    |
-| 用户态 ABI       | 32 位 ARMv7 EABI5 softfp       | 64 位 AArch64 LP64                |
-| 分区布局         | 九分区                         | 七分区                            |
-| rootfs 分区      | `p9`（`/dev/mmcblk0p9`）       | `p7`（`/dev/mmcblk0p7`）          |
-| data/cadata 分区 | `p13`（仅防误用）              | 无（`HISTB_DATA_DEVICE=none`）    |
-| rootfs 大小      | 6846 MiB                       | 436 MiB                           |
-| 参考 SDK         | `HiSTBLinuxV100R005C00SPC050`  | `HiSTBLinuxV100R005C00SPC060-4.4` |
+| 项               | `mv100`（默认）                | `mv200`                                      |
+| ---------------- | ------------------------------ | -------------------------------------------- |
+| SoC / 板级目录   | `hi3798mv100` / `hi3798mdmo1g` | `hi3798mv200` / `hi3798mv2dmo`               |
+| 用户态 ABI       | 32 位 ARMv7 EABI5 softfp       | 64 位 AArch64 LP64                           |
+| 分区布局         | 九分区                         | 七分区                                       |
+| rootfs 分区      | `p9`（`/dev/mmcblk0p9`）       | `p7`（`/dev/mmcblk0p7`）                     |
+| data/cadata 分区 | `p13`（仅防误用）              | 无（`HISTB_DATA_DEVICE=none`）               |
+| rootfs 大小      | 6846 MiB                       | 436 MiB                                      |
+| 参考 SDK         | `HiSTBLinuxV100R005C00SPC050`  | `HiSTBLinuxV100R005C00SPC060-4.4`            |
 | alsa-lib         | 使用厂商预置                   | 由 `components/build-alsa.sh` 自建 64 位版本 |
 
 > 表中的 `data/cadata` 指厂商分区表里的 `cadata`（MV100 参考布局中为 p13，通常
@@ -441,23 +466,23 @@ export HISTB_SDK_ROOT="$HISTB_WORK_ROOT/HiSTBLinuxV100R005C00SPC060-6.12"
 
 选择 `6.12` 后，构建流水线会额外执行以下工作：
 
-1. 用 `port/kernel-612/build-kernel.sh` 从 SDK 源码树重新构建 `Image`，并以
-   `INITRAMFS_SOURCE=""` 关闭厂商内建的 Debian initramfs（否则它会覆盖
-   `root=` 命令行）；USB XHCI、eMMC、ext4、DEVTMPFS 等启动必需项被内建，
-   不依赖 initramfs 里的 `.ko`。
+1. 统一入口先构建并校验 SDK 公共包，`port/kernel-612/stage-kernel.sh`
+   只复制公共包的 Image、DTB 和 FIP，不再维护
+   EmuELEC 专属内核配置。公共内核无 initramfs，内建 USB/TF/eMMC 启动驱动，
+   并包含统一的 Logo 显存保护。
 2. 通过 `LOCALVERSION=`（空字符串）消除 SDK git 工作区导致的 release 尾部 `+`，
-   使内核 release 固定为 `6.12.0-20261106`，与随后编译的模块 vermagic 一致。
+   使内核 release 固定为 `6.12.0-YYYYMMDD`，与随后编译的模块 vermagic 一致。
 3. 用 `port/kernel-612/stage-kmod.sh` 把 kernel-candidate 中的 media/GPU 模块
    复制到 `build/kernel-612/kmod/`，逐个校验 vermagic 后才允许进入 `/kmod`。
-4. 用 `port/sdk-configs/hi3798mv200/emmc_bootargs-6.12.txt` 重新生成
-   `bootargs.bin`；6.12 由设备树保留 MMZ 窗口，因此 **不再** 传递
-   `mmz=ddr,...`，构建脚本会拒绝含 `mmz=` 的 bootargs。
+4. `bootargs.bin` 和 fastboot 直接取 SDK 公共包，不再由 EmuELEC 生成。
+   所有系统使用同一份 USB → TF → eMMC 启动环境。6.12 由设备树保留 MMZ，
+   不传递旧的 `mmz=ddr,...`。
 5. `rootbox_compose` 使用 `HI_MODULE_DIR=${HISTB_KMOD_DIR}`，保证镜像内
    `/kmod` 与 6.12 内核严格配对。由于 SDK 的 `scripts/Makefile` 会在
    `rootbox_compose` 期间用 4.4 厂商清单覆写 `/kmod/load`、`/kmod/unload`，
    流水线随后执行 `port/kernel-612/sync-rootbox-kmod.sh` 重新断言 6.12 清单：
    它会重跑 `stage-kmod.sh`、整体替换 `rootbox/kmod`，并逐条检查 `load` 中的
-   模块真实存在、每个 `.ko` 的 vermagic 等于 `6.12.0-20261106`。
+   模块真实存在、每个 `.ko` 的 vermagic 等于 `6.12.0-YYYYMMDD`。
 6. 强制内建 32 位兼容：`CONFIG_COMPAT=y` 与 `CONFIG_COMPAT_32BIT_TIME=y`。
    前者不可省：rootfs 的 `/sbin/init` 是 32 位 armhf busybox，没有 COMPAT 时
    内核无法 `execve` 它；后者保证 time32 兼容系统调用存在，否则 32 位
@@ -526,7 +551,7 @@ HISTB_JOBS=4 ./build-flash-image.sh
 tmux attach -t build
 ```
 
-**保存完整日志**：`logs/histb-emuelec-build-all.log` 只记录移植层 18 个阶段，
+**保存完整日志**：`logs/histb-emuelec-build-all.log` 只记录移植层 19 个阶段，
 不包含前面的下载和 SDK 编译。想保留从头到尾的完整输出，可以这样运行：
 
 ```bash
@@ -545,24 +570,25 @@ HISTB_JOBS=4 ./build-flash-image.sh 2>&1 | tee "logs/full-build-$(date +%Y%m%d-%
 | 3    | `Downloading ...`、`Pinned ...`          | 下载 29 个源码包、2 个 Git 仓库和 CMake 3.20.6，逐个校验 SHA-256                | 保存在 `cache/sources/`，下次不再下载                          |
 | 4    | `SDK integration ready`                  | 生成 SDK 板级配置（按目标：MV100 p9/6846 MiB，MV200 p7/436 MiB），给 SDK 打补丁 | 可以重复执行                                                   |
 | 5    | `Building the pinned HiSTBLinux SDK ...` | 编译厂商 SDK：内核、驱动、BusyBox、厂商库                                       | **最耗时**，维护者机器上约 36 分钟；这期间屏幕输出很多是正常的 |
-| 6    | `[1/18]`                                 | 再次确认 SDK 集成                                                               |                                                                |
-| 7    | `[2/18]`                                 | 6.12 内核镜像（`HISTB_KERNEL_SERIES=6.12` 时构建，4.4 跳过）                    | 产物在 `build/kernel-612/hi_kernel.bin`                        |
-| 8    | `[3/18]`                                 | 重新生成 bootloader 环境镜像（6.12 会去掉 `mmz=`）                              | 产物 `out/.../image/emmc_image/bootargs.bin`                   |
-| 9    | `[4/18]`                                 | 暂存 6.12 内核模块并校验 vermagic（4.4 跳过）                                   | 产物在 `build/kernel-612/kmod/`                                |
-| 10   | `[5/18]`                                 | Dropbear SSH 服务端                                                             |                                                                |
-| 11   | `[6/18]`                                 | alsa-lib（仅当目标厂商树没有 `libasound` 时构建，MV200 会执行）                 |                                                                |
-| 12   | `[7/18]` `[8/18]`                        | EGL/GLES2、EGL/GLES1 图形冒烟测试程序                                           | 验证 Mali-450 fbdev 图形库能正确链接                           |
-| 13   | `[9/18]`                                 | SDL2（Mali-fbdev 后端）                                                         |                                                                |
-| 14   | `[10/18]`                                | RetroArch                                                                       |                                                                |
-| 15   | `[11/18]`                                | 10 个 libretro 模拟器核心                                                       | 较耗时                                                         |
-| 16   | `[12/18]`                                | EmulationStation 及其依赖                                                       | 较耗时，内存占用高                                             |
-| 17   | `[13/18]`                                | 运行时文件暂存、配置测试、生成 `artifacts/tf-card/`                             |                                                                |
-| 18   | `[14/18]`                                | 合成 rootfs 目录（rootbox），装入 SSH、设置 root 账户                           | 6.12 时 `/kmod` 来自 `HISTB_KMOD_DIR`                          |
-| 19   | `[15/18]`                                | 生成 Android sparse 格式的 rootfs 分区（MV100：p9；MV200：p7）                  |                                                                |
-| 20   | `[16/18]`                                | 规范化镜像，`e2fsck` 检查，raw↔sparse 往返逐字节比较                            |                                                                |
-| 21   | `[17/18]`                                | 检查所有目标 ABI 程序的依赖库，打包发布包，生成烧录镜像                         | 出现 `PASS: HiBurn .../rootfs image is ready`                  |
-| 22   | `[18/18]`                                | 生成 MV200 USB 启动盘（MV100 自动跳过）                                         | 产物在 `artifacts/usb-boot/`                                   |
-| 23   | `Everything required ...`                | `build-flash-image.sh` 最终核对                                                 | 只有用 `build-flash-image.sh` 才有这一步                       |
+| 6    | `[1/19]`                                 | 再次确认 SDK 集成                                                               |                                                                |
+| 7    | `[2/19]`                                 | 6.12 内核镜像（`HISTB_KERNEL_SERIES=6.12` 时构建，4.4 跳过）                    | 产物在 `build/kernel-612/hi_kernel.bin`                        |
+| 8    | `[3/19]`                                 | 重新生成 bootloader 环境镜像（6.12 会去掉 `mmz=`）                              | 产物 `out/.../image/emmc_image/bootargs.bin`                   |
+| 9    | `[4/19]`                                 | 暂存 6.12 内核模块并校验 vermagic（4.4 跳过）                                   | 产物在 `build/kernel-612/kmod/`，含 `rtl8xxxu.ko`              |
+| 10   | `[5/19]`                                 | Dropbear SSH 服务端                                                             |                                                                |
+| 11   | `[6/19]`                                 | wpa_supplicant / wpa_cli（静态 libnl3，仅 nl80211 后端）                        | WiFi 后端依赖这两个二进制，见 [9.7](#97-wifimv200--612)        |
+| 12   | `[7/19]`                                 | alsa-lib（仅当目标厂商树没有 `libasound` 时构建，MV200 会执行）                 |                                                                |
+| 13   | `[8/19]` `[9/19]`                        | EGL/GLES2、EGL/GLES1 图形冒烟测试程序                                           | 验证 Mali-450 fbdev 图形库能正确链接                           |
+| 14   | `[10/19]`                                | SDL2（Mali-fbdev 后端）                                                         |                                                                |
+| 15   | `[11/19]`                                | RetroArch                                                                       |                                                                |
+| 16   | `[12/19]`                                | 10 个 libretro 模拟器核心                                                       | 较耗时                                                         |
+| 17   | `[13/19]`                                | EmulationStation 及其依赖                                                       | 较耗时，内存占用高                                             |
+| 18   | `[14/19]`                                | 运行时文件暂存、配置测试、生成 `artifacts/tf-card/`                             | 含 `test-wifi-backend.sh`                                      |
+| 19   | `[15/19]`                                | 合成 rootfs 目录（rootbox），装入 SSH、wpa_supplicant、设置 root 账户           | 6.12 时 `/kmod` 来自 `HISTB_KMOD_DIR`                          |
+| 20   | `[16/19]`                                | 生成 Android sparse 格式的 rootfs 分区（MV100：p9；MV200：p7）                  |                                                                |
+| 21   | `[17/19]`                                | 规范化镜像，`e2fsck` 检查，raw↔sparse 往返逐字节比较                            |                                                                |
+| 22   | `[18/19]`                                | 检查所有目标 ABI 程序的依赖库，打包发布包，生成烧录镜像                         | 出现 `PASS: HiBurn .../rootfs image is ready`                  |
+| 23   | `[19/19]`                                | 生成 MV200 USB 启动盘（MV100 自动跳过）                                         | 产物在 `artifacts/usb-boot/`                                   |
+| 24   | `Everything required ...`                | `build-flash-image.sh` 最终核对                                                 | 只有用 `build-flash-image.sh` 才有这一步                       |
 
 ### 7.6 中断或失败后怎么继续
 
@@ -659,7 +685,7 @@ bootm 0x1FFFFC0
 
 完整构建会在最后一步执行 `packaging/package-usb-boot.sh`，自动生成：
 
-- `*-p7-usb-usb.img`：MBR 整盘镜像。p1 是 128 MiB FAT32（内含 `HIKERNEL.BIN`），
+- `*-p7-usb-usb.img`：MBR 整盘镜像。p1 是 64 MiB FAT32（内含 `HIKERNEL.BIN`），
   p2 是 ext4 rootfs（由 `rootfs_436M.ext4` 展开）；
 - 同名 `.sha256` 校验文件；
 - `fastboot.bin` 与 `bootargs.bin`：带上自动探测 `bootcmd` 的 bootloader 副本；
@@ -1066,11 +1092,11 @@ USB 产物不会进入 rootfs 分区镜像，也不影响 TF 包。
 | `HiSTB cross compiler not found`                                                                                                       | SDK 子模块不完整                                                                                | `git -C sdk status` 检查；执行 `git submodule update --init --depth 1 -- sdk`，仍不行就重新克隆                                                                                                                                   |
 | 交叉编译器文件明明存在，执行时却提示 `No such file or directory`                                                                       | 缺 32 位兼容库                                                                                  | `sudo apt install -y libc6-i386 lib32z1`                                                                                                                                                                                          |
 | `Killed`、`internal compiler error: Killed`、`Killed signal terminated program cc1plus`                                                | 内存不足                                                                                        | 调小 `HISTB_JOBS`（[7.3](#73-并行数与内存)），WSL 用户可加大内存/交换空间（[3.4](#34可选调整内存和-cpu)）                                                                                                                         |
-| 用 `HISTB_SKIP_SDK_BUILD=1` 后在 `[6/18]`–`[8/18]` 找不到厂商头文件或库                                                                | SDK 从未完整编译成功过                                                                          | 去掉 `HISTB_SKIP_SDK_BUILD=1`，完整编译一次                                                                                                                                                                                       |
+| 用 `HISTB_SKIP_SDK_BUILD=1` 后在 `[6/19]`–`[8/19]` 找不到厂商头文件或库                                                                | SDK 从未完整编译成功过                                                                          | 去掉 `HISTB_SKIP_SDK_BUILD=1`，完整编译一次                                                                                                                                                                                       |
 | `expected one gated <分区>/rootfs image, found 2`                                                                                      | `artifacts/flash/` 里留着旧版本镜像                                                             | 按 [9.3](#93-修改代码) 把旧的 `artifacts/flash` 移走后重新运行                                                                                                                                                                    |
 | `hard-float`、`Tag_ABI_VFP_args`、解释器不是 `/lib/ld-linux.so.3`                                                                      | 编译选项被改成了与目标不兼容的 ABI                                                              | 恢复 `port/env.sh` 中该目标的 ABI 设置，不要自行覆盖 `CFLAGS`；MV200 应检查是否为 AArch64                                                                                                                                         |
 | `mksquashfs` 崩溃                                                                                                                      | 手动在 `sdk/` 里执行了 `make build`                                                             | 用本项目脚本编译，见 [9.3](#93-修改代码) 最后一条                                                                                                                                                                                 |
-| SSH 能登录，但 SFTP 报 `sh: /usr/libexec/sftp-server: not found`、`Connection closed`（MobaXterm/WinSCP 传不了文件）                   | rootfs 里缺少 dropbear 内置路径的 SFTP helper；MV100 镜像没有该 helper                          | MV200 重新编译即可：`port/checks/check-sftp-server.sh` 校验固定 helper 的校验和与 ABI，`port/checks/check-rootfs-image.sh` 再校验镜像内确实存在该文件                                                                                           |
+| SSH 能登录，但 SFTP 报 `sh: /usr/libexec/sftp-server: not found`、`Connection closed`（MobaXterm/WinSCP 传不了文件）                   | rootfs 里缺少 dropbear 内置路径的 SFTP helper；MV100 镜像没有该 helper                          | MV200 重新编译即可：`port/checks/check-sftp-server.sh` 校验固定 helper 的校验和与 ABI，`port/checks/check-rootfs-image.sh` 再校验镜像内确实存在该文件                                                                             |
 | 开机画面正常，但几分钟后黑屏、看着像死机（网络和 SSH 仍正常，`es_log.txt` 在启动约 5 分钟后出现 `SDL AUDIO Deinitialized` 后再无输出） | EmulationStation 默认闲置 5 分钟进屏保并休眠（`ScreenSaverTime = 5*60*1000`），随后前端停止绘制 | `runtime/bin/run-emulationstation.sh` 会写入 30 分钟默认值（`HISTB_SCREENSAVER_MS` 可覆盖，`0` 表示关闭）；只对缺失该键的配置生效，不会覆盖用户在设置菜单里选的值                                                                 |
 | `A game session is already running; refusing to start a second instance.`                                                              | 单实例锁生效：前一个启动器仍持有 `/var/run/histb-retroarch.lock`                                | 正常行为。等前一个游戏退出；确需延长等待可调大 `HISTB_RETROARCH_LOCK_WAIT`。日志中的 `Active launcher pid` 就是持锁进程                                                                                                           |
 | `ALSA write failed (unrecoverable): Input/output error` 或 `ALSA: Couldn't open audio device: Device or resource busy`                 | 声卡唯一的播放子设备被其他进程占用（前端尚未释放、上一个会话残留或手工测试占用）                | 启动器会等待 `HISTB_AUDIO_WAIT`（默认 8 秒）后自动改用 `null` 驱动继续运行；若一直无声音，用 `cat /proc/asound/card0/pcm0p/sub0/status` 确认占用者已退出                                                                          |

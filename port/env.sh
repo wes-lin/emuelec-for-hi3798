@@ -228,13 +228,19 @@ case "${HISTB_KERNEL_SERIES}" in
     HISTB_KERNEL_612=1
     # Release string embedded in the kernel image and in every shipped .ko
     # vermagic.  LOCALVERSION is what the kernel makefile appends to 6.12.0.
-    HISTB_KERNEL_612_RELEASE="${HISTB_KERNEL_612_RELEASE:-6.12.0-20261106}"
-    HISTB_KERNEL_612_LOCALVERSION="${HISTB_KERNEL_612_LOCALVERSION:--20261106}"
+    common_sdk="${HISTB_KERNEL_612_SDK:-${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}}"
+    common_package="${HISTB_PLATFORM_WORK:-${common_sdk}/out/hi3798mv200_6.12/platform}/bookworm/kernel-candidate"
+    if [[ -f "${common_package}/kernel-release.txt" ]]; then
+      HISTB_KERNEL_612_RELEASE="$(cat "${common_package}/kernel-release.txt")"
+    else
+      HISTB_KERNEL_612_RELEASE="6.12.0-$(bash "${common_sdk}/scripts/kernel612/build/release-date.sh")"
+    fi
+    HISTB_KERNEL_612_LOCALVERSION="${HISTB_KERNEL_612_RELEASE#6.12.0}"
     HISTB_KMOD_EXPECTED_KERNEL="${HISTB_KERNEL_612_RELEASE}"
     # The 6.12 device tree reserves the MMZ window, so bootargs must not pass
     # the 4.4 mmz=ddr,... parameter (the kernel would print it as unknown).
     HISTB_SDK_EMMC_BOOTARGS_REL=sdk-configs/hi3798mv200/emmc_bootargs-6.12.txt
-    HISTB_SDK_EMMC_BOOTARGS_SHA256=65133de6210f5d0eb001e2acc0ae31bd6195b9d0484adde1d511802168d6b793
+    HISTB_SDK_EMMC_BOOTARGS_SHA256=1ce86cdb511ce22e8614d8439d75c4d786ccf4d07fa05255f0bcce71732a0cff
     ;;
   *)
     echo "unsupported HISTB_KERNEL_SERIES: ${HISTB_KERNEL_SERIES} (expected 4.4 or 6.12)" >&2

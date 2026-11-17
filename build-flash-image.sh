@@ -2,11 +2,18 @@
 
 set -euo pipefail
 
+if [[ "${HISTB_KERNEL_SERIES:-4.4}" = 6.12 ]]; then
+  project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+  exec bash "$project/build.sh" "$@"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 "${SCRIPT_DIR}/easy-build.sh"
 
 WORK_ROOT="$(readlink -m "${HISTB_WORK_ROOT:-${SCRIPT_DIR}}")"
+# The 6.12 series already exec'd into build.sh above, so everything below this
+# point is the 4.4/MV100 path only.  A second 6.12 branch here would be dead code.
 FLASH_ROOT="${WORK_ROOT}/artifacts/flash"
 TF_PACKAGE="${WORK_ROOT}/artifacts/tf-card"
 [[ -f "${FLASH_ROOT}/FLASH-INSTRUCTIONS.txt" ]] || {

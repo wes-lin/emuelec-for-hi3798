@@ -2,6 +2,11 @@
 
 set -euo pipefail
 
+if [[ "${HISTB_KERNEL_SERIES:-4.4}" = 6.12 ]]; then
+  project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+  exec bash "$project/build.sh" "$@"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 JOBS="${HISTB_JOBS:-2}"

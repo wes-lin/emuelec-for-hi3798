@@ -17,7 +17,7 @@
 #   bootargs.bin        environment copy carrying the auto-detect bootcmd
 #
 # Environment overrides:
-#   HISTB_USB_FAT_MIB          FAT boot partition size in MiB (default 128)
+#   HISTB_USB_FAT_MIB          FAT boot partition size in MiB (default 64)
 #   HISTB_USB_ROOT_DEVICE      kernel root= device (default /dev/sda2)
 #   HISTB_USB_OUT_DIR          output directory (default <work>/artifacts/usb-boot)
 
@@ -26,6 +26,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../env.sh
 source "${SCRIPT_DIR}/env.sh" >/dev/null
+
+if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+    exec "${SCRIPT_DIR}/packaging/package-images.sh" "$@"
+fi
 
 if [[ "${HISTB_TARGET}" != mv200 ]]; then
     echo "USB boot packaging requires HISTB_TARGET=mv200 (current: ${HISTB_TARGET})" >&2
@@ -40,7 +44,7 @@ FASTBOOT_IMAGE="${IMAGE_DIR}/fastboot.bin"
 BOOTARGS_IMAGE="${IMAGE_DIR}/bootargs.bin"
 ROOTFS_SPARSE="${HISTB_ROOTFS_IMAGE}"
 OUT_DIR="${HISTB_USB_OUT_DIR:-${HISTB_WORK_ROOT}/artifacts/usb-boot}"
-FAT_MIB="${HISTB_USB_FAT_MIB:-128}"
+FAT_MIB="${HISTB_USB_FAT_MIB:-64}"
 ROOT_DEVICE="${HISTB_USB_ROOT_DEVICE:-/dev/sda2}"
 for required in "${KERNEL_IMAGE}" "${FASTBOOT_IMAGE}" "${BOOTARGS_IMAGE}" "${ROOTFS_SPARSE}"; do
     [[ -f "${required}" ]] || { echo "missing required input: ${required}" >&2; exit 1; }

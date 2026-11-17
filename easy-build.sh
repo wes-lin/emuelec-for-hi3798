@@ -156,7 +156,9 @@ echo
 echo "Build finished successfully."
 echo "  rootfs and release files: ${WORK_ROOT}/artifacts"
 echo "  copy-ready TF package:    ${WORK_ROOT}/artifacts/tf-card"
-if [[ -d "${WORK_ROOT}/artifacts/usb-boot" ]]; then
+if [[ -d "${WORK_ROOT}/artifacts/images/emuelec" ]]; then
+  echo "  MV200 partition and common boot images: ${WORK_ROOT}/artifacts/images/emuelec"
+elif [[ -d "${WORK_ROOT}/artifacts/usb-boot" ]]; then
   echo "  MV200 USB boot package:   ${WORK_ROOT}/artifacts/usb-boot"
 fi
 echo "  complete build log:       ${WORK_ROOT}/logs/histb-emuelec-build-all.log"

@@ -1,9 +1,26 @@
 # 在 Hi3798MV100 / Hi3798MV200 盒子上运行 EmuELEC
 
+6.12 完整系统统一入口：在项目根目录执行 `bash build.sh`，先用 `bash build.sh --plan` 查看顺序。
+公共 SDK 自动作为依赖构建；`--reuse-sdk --reuse-emuelec` 可复用已有编译产物并重新组装镜像。
+详见 [SDK 统一构建](../HiSTBLinuxV100R005C00SPC060-6.12/docs/build.md)。下面的旧入口及默认 4.4/MV100 说明不用于此统一构建。
+
 这个项目把 EmuELEC 游戏前端移植到使用海思 Hi3798MV100 / Hi3798MV200 芯片的
 机顶盒。默认目标是通过实机验证的华为 EC6108V9C / Hi3798MV100；Hi3798MV200
 使用独立的 64 位目标配置。它适合愿意折腾旧盒子的玩家，也保留了开发者继续修改
 模拟器、系统和固件所需的完整构建入口。
+
+当前 MV200 / 6.12 的镜像输出统一为 `artifacts/images/emuelec/partitions/`
+分区刷机包和一份 `artifacts/images/emuelec/emuelec-mv200.img`。同一 `.img` 用于
+USB 或 TF 整盘，文件名不再区分介质；内核版本为 SDK 统一的
+`6.12.0-YYYYMMDD`。详见 [公共镜像入口](port/README.md)。下文旧 `usb-boot/`
+文件名仅适用于历史 4.4 流程。
+
+**ROM 只进 USB/TF 整盘镜像，eMMC 包不含 ROM。** 生成 `emuelec-mv200.img` 时，
+`EMUELEC_ROMS_TAR`（默认取工作区根目录的 `roms.tar.gz`）会把 `roms/<平台>/...`
+写进该镜像 p2 的 `/storage/roms`，并把 p2 扩到装得下的尺寸；`OUTPUTS` 不含 `disk`
+（例如只做 eMMC 的 `OUTPUTS=partitions`）时完全不读取 ROM 归档。`EMUELEC_ROMS_TAR=none`
+可强制生成无 ROM 的整盘镜像。详见
+[SDK 文档的「USB/TF 镜像内置 ROM」](../HiSTBLinuxV100R005C00SPC060-6.12/docs/build.md#usbtf-镜像内置-rom)。
 
 先说最重要的几件事：
 
@@ -332,12 +349,12 @@ emuelec-for-hi3798mv100/
 移植层脚本已按组件构建、SDK 集成、镜像工具、封装和校验分目录，具体入口见
 [port/README.md](port/README.md)。`port/` 顶层只保留环境与流程调度脚本。
 
-完整入口先构建厂商 SDK，再执行移植层 18 个阶段：SDK 集成、内核镜像、
-bootargs、内核模块暂存、Dropbear、alsa-lib（仅当厂商树缺少 64 位 libasound）、
-GLES2、GLES1、SDL2、RetroArch、11 个核心、EmulationStation、运行时暂存与
-TF 成品打包、rootbox 合成、rootfs ext4、镜像规范化，以及 ABI/依赖/发布内容
-审计；MV200 还会额外生成 USB 启动盘镜像。任一阶段失败都会停止，不会把半成品
-报告为成功。
+完整入口先构建厂商 SDK，再执行移植层 19 个阶段：SDK 集成、内核镜像、
+bootargs、内核模块暂存、Dropbear、wpa_supplicant/wpa_cli、alsa-lib（仅当厂商树
+缺少 64 位 libasound）、GLES2、GLES1、SDL2、RetroArch、11 个核心、
+EmulationStation、运行时暂存与 TF 成品打包、rootbox 合成、rootfs ext4、
+镜像规范化，以及 ABI/依赖/发布内容审计；MV200 还会额外生成 USB 启动盘镜像。
+任一阶段失败都会停止，不会把半成品报告为成功。
 
 MV100 目标是 ARMv7 EABI5 softfp、Cortex-A7、VFPv3-D16，动态加载器为
 `/lib/ld-linux.so.3`；MV200 目标是 AArch64 LP64、ARMv8-A，动态加载器为
@@ -355,8 +372,8 @@ export HISTB_SDK_ROOT="$HISTB_WORK_ROOT/HiSTBLinuxV100R005C00SPC060-6.12"
 ./easy-build.sh
 ```
 
-选择 `6.12` 后，流水线会从 SDK 的 `linux-6.12.y` 源码树重建无内建 initramfs
-的内核、暂存并校验 vermagic 匹配的驱动模块、重新生成不含 `mmz=` 的
+选择 `6.12` 后，流水线委托 SDK 唯一平台构建入口，复制公共内核和同批模块，
+校验整包及 vermagic，并重新生成不含 `mmz=`、按 USB → TF → eMMC 探测的
 `bootargs.bin`，并让 rootfs 内的 `/kmod` 与 6.12 内核严格配对。细节见
 `docs/BUILD.md` 7.3.2；切换内核系列后建议清掉旧的 `build/` 与 `artifacts/`。
 
@@ -593,3 +610,5 @@ ES→ 游戏 →ES、10 次冷启动、运行中断电恢复、配置/存档持�
 项目原创脚本、测试和文档采用 [0BSD](LICENSE)。SDK、EmuELEC、RetroArch、
 libretro 核心和衍生补丁继续受各自上游许可约束；根目录的 0BSD 不会覆盖它们。
 详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+默认游戏列表不再包含 Ports/HiSTB Diagnostics 的 GLES/SDL 测试程序，也不再在启动时向 `/storage/ee/diagnostics` 自动复制测试入口。源码及 SSH 调试工具继续保留。
