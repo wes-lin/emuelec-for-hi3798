@@ -109,6 +109,50 @@ grep -Fq 'kernel-release.txt' "${STAGE_KMOD}"
 grep -Fq '"${KMOD}/load"' "${STAGE_KMOD}"
 grep -Fq '"${KMOD}/unload"' "${STAGE_KMOD}"
 
+# ------------------------------------------------------------------- wifi -----
+# The 6.12 profile is the only one that can offer WiFi: cfg80211/mac80211 and the
+# RTL8188FU driver come from this kernel, and rtl8xxxu.ko is staged into /kmod so
+# S90modules creates wlan0 before EmulationStation starts.  wpa_supplicant is
+# built with the nl80211 backend only, so CONFIG_CFG80211_WEXT must stay unset
+# and CONFIG_CFG80211 must be built in (the WEXT ioctl path would be dead code).
+grep -Fq 'in-tree/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.ko' "${STAGE_KMOD}"
+# stage-kmod.sh derives one `insmod <name>` line per MODULES entry, so the
+# generated tree (not the script text) is what must carry the driver.
+STAGED_KMOD_LOAD="${HISTB_WORK_ROOT:-${HISTB_DIR}/..}/build/kernel-612/kmod/load"
+if [[ -f "${STAGED_KMOD_LOAD}" ]]; then
+  grep -Fq 'insmod rtl8xxxu.ko' "${STAGED_KMOD_LOAD}" || {
+    echo "staged /kmod/load does not insert rtl8xxxu.ko: ${STAGED_KMOD_LOAD}" >&2
+    exit 1
+  }
+fi
+# The kernel package lives in the SDK tree.  A workspace checkout keeps it next
+# to the project (../../), while a repo-local checkout keeps it beside the port
+# directory (../); probe both instead of hard-coding one layout.
+CANDIDATE_CONFIG=
+for sdk_candidate in \
+    "${HISTB_KERNEL_612_SDK:-}" \
+    "${HISTB_DIR}/../../HiSTBLinuxV100R005C00SPC060-6.12" \
+    "${HISTB_DIR}/../HiSTBLinuxV100R005C00SPC060-6.12" \
+    "${HISTB_WORK_ROOT:-}/HiSTBLinuxV100R005C00SPC060-6.12"; do
+  [[ -n "${sdk_candidate}" ]] || continue
+  if [[ -f "${sdk_candidate}/out/hi3798mv200_6.12/platform/bookworm/kernel-candidate/kernel.config" ]]; then
+    CANDIDATE_CONFIG="${sdk_candidate}/out/hi3798mv200_6.12/platform/bookworm/kernel-candidate/kernel.config"
+    break
+  fi
+done
+if [[ -n "${CANDIDATE_CONFIG}" ]]; then
+  for symbol in 'CONFIG_CFG80211=y' 'CONFIG_MAC80211=y' 'CONFIG_RTL8XXXU=m'; do
+    grep -qx "${symbol}" "${CANDIDATE_CONFIG}" || {
+      echo "6.12 kernel package lacks ${symbol}: ${CANDIDATE_CONFIG}" >&2
+      exit 1
+    }
+  done
+  if grep -qx 'CONFIG_CFG80211_WEXT=y' "${CANDIDATE_CONFIG}"; then
+    echo "6.12 kernel enables CONFIG_CFG80211_WEXT, but wpa_supplicant only has nl80211" >&2
+    exit 1
+  fi
+fi
+
 # rootbox_compose's `make -C scripts all` rewrites $(HI_MODULE_DIR)/load|unload
 # with the vendor 4.4 list, so the matched tree must be restored afterwards.
 grep -Fq '"${SCRIPT_DIR}/kernel-612/sync-rootbox-kmod.sh"' "${BUILD_ALL}"

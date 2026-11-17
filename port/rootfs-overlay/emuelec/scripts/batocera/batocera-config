@@ -1,0 +1,37 @@
+#!/bin/sh
+#
+# batocera-config - command dispatcher for EmulationStation on the HiSTB
+# EmuELEC port.
+#
+# EmulationStation's -D_ENABLEEMUELEC branch routes WiFi through
+# `batocera-config wifi ...` (ApiSystem::enableWifi / disableWifi).  The same
+# binary also probes other batocera-config sub-commands, but none of them are
+# implemented by this port; they are answered with an explicit failure instead
+# of a fake success so the frontend keeps its built-in defaults.
+#
+# Only the WiFi subtree delegates to a real implementation; everything else is
+# reported as unsupported.
+set -u
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+
+case "${1:-}" in
+    wifi)
+        shift
+        [ -x "${SCRIPT_DIR}/batocera-wifi" ] || {
+            echo "batocera-config: batocera-wifi backend is missing" >&2
+            exit 1
+        }
+        exec "${SCRIPT_DIR}/batocera-wifi" "$@"
+        ;;
+    ''|-h|--help|help)
+        echo 'usage: batocera-config wifi {list|scanlist|enable SSID [KEY]|disable|boot|status}' >&2
+        exit 2
+        ;;
+    *)
+        # overscan/storage/forgetBT/canupdate/getRootPassword/lsoutputs are
+        # queried by EmulationStation but have no HiSTB implementation.
+        echo "batocera-config: unsupported command: $1" >&2
+        exit 1
+        ;;
+esac

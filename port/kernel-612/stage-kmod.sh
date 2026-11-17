@@ -46,6 +46,7 @@ mkdir -p "${KMOD}"
 # The kernel-candidate keeps the media drivers flat under modules/ and the GPU
 # drivers under gpu/.
 MODULES="
+in-tree/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.ko
 modules/hi_media.ko
 modules/hi_mmz.ko
 modules/hi_common.ko

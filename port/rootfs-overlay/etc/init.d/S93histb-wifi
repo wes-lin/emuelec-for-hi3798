@@ -1,0 +1,82 @@
+#!/bin/sh
+#
+# Bring the wireless link up before EmulationStation starts.
+#
+# The order matters: S90modules inserts rtl8xxxu.ko (first line of /kmod/load)
+# together with cfg80211/mac80211, which is what creates the wlan interface.
+# S95emuelec then launches the frontend, so association and DHCP have to be
+# finished here, otherwise the player sees "NOT CONNECTED" until the next
+# manual enable in NETWORK SETTINGS.
+#
+# The credentials are the ones the player picked in the frontend: they are
+# stored in emuelec.conf by SystemConf and read back by `batocera-wifi boot`.
+[ ! -r /etc/default/histb-wifi ] || . /etc/default/histb-wifi
+: "${HISTB_WIFI_AUTOSTART:=1}"
+: "${HISTB_WIFI_INTERFACE:=}"
+
+BATOCERA_WIFI=/usr/bin/batocera-wifi
+
+log_message()
+{
+    echo "$*"
+    if [ -w /dev/ttyS000 ]; then
+        echo "$*" >/dev/ttyS000 2>/dev/null || true
+    fi
+}
+
+find_interface()
+{
+    if [ -n "${HISTB_WIFI_INTERFACE}" ]; then
+        [ -e "/sys/class/net/${HISTB_WIFI_INTERFACE}" ] && return 0
+        return 1
+    fi
+    for candidate in /sys/class/net/wlan*; do
+        [ -e "${candidate}" ] && return 0
+    done
+    return 1
+}
+
+start_wifi()
+{
+    if [ "${HISTB_WIFI_AUTOSTART}" != "1" ]; then
+        log_message "HiSTB wifi disabled by board configuration"
+        return 0
+    fi
+    if [ ! -x "${BATOCERA_WIFI}" ]; then
+        log_message "HiSTB wifi unavailable: batocera-wifi backend is missing"
+        return 0
+    fi
+    # The USB dongle enumerates asynchronously; give the hub a few seconds
+    # before concluding that no radio is attached.
+    attempt=0
+    while [ "${attempt}" -lt 10 ]; do
+        if find_interface; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    if ! find_interface; then
+        log_message "HiSTB wifi: no wireless interface was created"
+        return 0
+    fi
+    if "${BATOCERA_WIFI}" boot; then
+        log_message "HiSTB wifi ready"
+    else
+        log_message "HiSTB wifi: could not connect, see /tmp/histb-wifi.log"
+    fi
+}
+
+case "${1:-start}" in
+    start) start_wifi ;;
+    stop) "${BATOCERA_WIFI}" disable >/dev/null 2>&1 || true ;;
+    restart)
+        "${BATOCERA_WIFI}" disable >/dev/null 2>&1 || true
+        start_wifi
+        ;;
+    *) echo "usage: $0 {start|stop|restart}" >&2; exit 2 ;;
+esac
+
+# A missing radio, a wrong key or a network without DHCP must never stop the
+# console from reaching EmulationStation.
+exit 0

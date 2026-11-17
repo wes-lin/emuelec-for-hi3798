@@ -925,6 +925,66 @@ EmulationStation 不能同时占用它。`runtime/bin/run-retroarch.sh` 在启�
 逻辑不再干预。`packaging/package-release.sh` 与 `checks/check-rootfs-image.sh` 会用同一组变量
 检查主题入口和每个系统的 logo/封面资源，缺失即失败。
 
+### 9.7 WiFi（MV200 / 6.12）
+
+EmulationStation 的 **NETWORK SETTINGS** 只在
+`ApiSystem::isScriptingSupported(WIFI)` 探测到
+`/emuelec/scripts/batocera/batocera-wifi` 时才出现（`GuiMenu.cpp` 的
+`_ENABLEEMUELEC` 分支）。这个 port 的 WiFi 支持由七部分组成，缺任何一项前端就会
+隐藏菜单或给出 `WIFI CONFIGURATION ERROR`：
+
+| 组成                                                          | 由谁提供                                                             | 校验位置                                                                |
+| ------------------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `CONFIG_CFG80211=y`、`CONFIG_MAC80211=y`、`CONFIG_RTL8XXXU=m` | SDK `scripts/kernel612/build/platform.sh`                            | `tests/test-kernel-612-config.sh` 检查 `kernel-candidate/kernel.config` |
+| `rtl8xxxu.ko` + RTL8188FU 固件                                | `kernel-612/stage-kmod.sh`、`kernel-612/sync-rootbox-kmod.sh`        | `checks/check-rootfs-image.sh` 校验固件 SHA-256 与 `/kmod/load`         |
+| `wpa_supplicant` / `wpa_cli`（静态 libnl3，仅 nl80211）       | `components/build-wpa-supplicant.sh`                                 | 同上：字节比较 + `check-elf-abi.sh` + 拒绝 `libnl` 动态依赖             |
+| 装入 rootbox                                                  | `integration/install-wifi-rootbox.sh`                                | 在 rootbox strip 之后按校验和安装                                       |
+| 后端脚本                                                      | `rootfs-overlay/emuelec/scripts/batocera/batocera-wifi`              | `tests/test-wifi-backend.sh`（桩环境契约测试）                          |
+| PATH 入口                                                     | `rootfs-overlay/usr/bin/batocera-wifi`、`batocera-config`            | `tests/test-fullflash-config.sh`                                        |
+| 开机自动连接                                                  | `rootfs-overlay/etc/init.d/S93histb-wifi`、`/etc/default/histb-wifi` | `dump_and_compare` 逐字节比较                                           |
+
+后端只实现 EmulationStation 真正调用的四个子命令，外加两个排查用命令：
+
+```text
+batocera-wifi list                    # wpa_cli list_networks，每行一个 SSID
+batocera-wifi scanlist                # wpa_cli scan_results，每行一个 SSID
+batocera-config wifi enable "SSID" "KEY"   # enable + select_network + udhcpc
+batocera-config wifi disable               # 停止 supplicant 与 DHCP，接口 down
+batocera-wifi boot                    # S93 调用：读 emuelec.conf 后自动连接
+batocera-wifi status                  # interface / supplicant / wpa_state / ip
+```
+
+`list` 和 `scanlist` 的 stdout 会被 `executeEnumerationScript` 逐行转换成菜单项，
+因此它们**只能**输出 SSID，不能带表头或提示行。`enable` / `disable` 的退出码
+决定 `executeScript` 返回 `WIFI ENABLED` 还是 `WIFI CONFIGURATION ERROR`，
+所以只有真正关联成功才允许 `exit 0`。
+
+两个关键约束：
+
+- `CONFIG_CFG80211_WEXT` 必须保持**未设置**。`wpa_supplicant` 只编译了
+  `CONFIG_DRIVER_NL80211`，WEXT 的 ioctl 路径没有实现；
+  `tests/test-kernel-612-config.sh` 会在内核包打开 WEXT 时直接失败。
+- 密码不落盘到日志。`batocera-wifi` 只把 SSID 写进 `/tmp/histb-wifi.log`，
+  `tests/test-wifi-backend.sh` 用桩环境断言日志里没有 PSK。
+  凭据的唯一来源是 EmulationStation 写入的
+  `/storage/.config/emuelec/configs/emuelec.conf`
+  （`wifi.enabled`、`wifi.ssid`、`wifi.key`）——脚本不自己写这个文件，因为
+  `GuiSettings::save()` 先执行保存函数、随后才由 `SystemConf` 重写配置。
+
+板上手工验证（SSH 或串口）：
+
+```bash
+lsmod | grep rtl8xxxu                     # 驱动是否已加载
+dmesg | grep -i rtl8xxxu                  # 固件加载是否成功
+batocera-wifi status
+batocera-wifi scanlist
+tail -n 40 /tmp/histb-wifi.log
+```
+
+MV100（4.4）没有这套内核与用户态组件，也没有 `platform.sh` 的 WiFi 配置项，
+所以 **NETWORK SETTINGS 不会出现**；这是刻意的，不要通过手工放脚本的方式在
+MV100 上"打开"它。
+
 ---
 
 ## 10. 更新、重编与清理
@@ -944,7 +1004,7 @@ HISTB_JOBS=4 ./build-flash-image.sh
 
 ### 10.2 只重编一部分
 
-**跳过 SDK，只重编移植层 18 个阶段**（前提：SDK 已经完整编译成功过一次）：
+**跳过 SDK，只重编移植层 19 个阶段**（前提：SDK 已经完整编译成功过一次）：
 
 ```bash
 HISTB_SKIP_SDK_BUILD=1 HISTB_JOBS=4 ./scripts/build-workspace.sh

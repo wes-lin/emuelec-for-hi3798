@@ -25,6 +25,7 @@ REPORT="${HISTB_WORK_ROOT}/artifacts/rootfs-image-audit.txt"
 RELEASE_ID="$(basename "${ARCHIVE}" .tar.gz)"
 MIN_ROOTFS_FREE_BYTES="${HISTB_ROOTFS_MIN_FREE_BYTES}"
 ROOT_STORAGE_MARKER="${HISTB_STORAGE_MARKER}"
+integration_files_verified=0
 CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
@@ -206,6 +207,7 @@ dump_and_compare()
     echo "rootfs integration file is not executable: ${image_path}" >&2
     return 1
   }
+  integration_files_verified=$((integration_files_verified + 1))
 }
 
 dump_and_compare /etc/init.d/rcS \
@@ -220,6 +222,8 @@ dump_and_compare /etc/init.d/S81histb-network \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S81histb-network"
 dump_and_compare /etc/init.d/S82dropbear \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S82dropbear"
+dump_and_compare /etc/init.d/S93histb-wifi \
+  "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S93histb-wifi"
 dump_and_compare /etc/init.d/S91histb-tf-storage \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S91histb-tf-storage"
 dump_and_compare /etc/init.d/S95emuelec \
@@ -280,6 +284,67 @@ cmp "${dropbear_build}" "${dropbear_image}"
 "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${dropbear_image}"
 debugfs -R 'stat /usr/bin/dropbearkey' "${RAW_IMAGE}" 2>/dev/null |
   grep -Fq 'Fast link dest: "../sbin/dropbear"'
+
+# WiFi stack.  EmulationStation only shows NETWORK SETTINGS when the backend is
+# present, and the backend only works when wpa_supplicant/wpa_cli are in the
+# image, so every piece is gated here: both binaries, the PATH entry points, the
+# five implementation scripts, the boot-time init script and the RTL8188FU
+# firmware that rtl8xxxu.ko requests.
+dump_and_compare /usr/bin/batocera-wifi \
+  "${SCRIPT_DIR}/rootfs-overlay/usr/bin/batocera-wifi"
+dump_and_compare /usr/bin/batocera-config \
+  "${SCRIPT_DIR}/rootfs-overlay/usr/bin/batocera-config"
+dump_and_compare /emuelec/scripts/batocera/batocera-wifi \
+  "${SCRIPT_DIR}/rootfs-overlay/emuelec/scripts/batocera/batocera-wifi"
+dump_and_compare /emuelec/scripts/batocera/batocera-config \
+  "${SCRIPT_DIR}/rootfs-overlay/emuelec/scripts/batocera/batocera-config"
+# The boot script and its board defaults are plain files, not executables.
+wifi_defaults="${AUDIT_ROOT}/integration/etc/default/histb-wifi"
+mkdir -p "$(dirname "${wifi_defaults}")"
+debugfs -R "dump -p /etc/default/histb-wifi ${wifi_defaults}" \
+  "${RAW_IMAGE}" >/dev/null 2>&1 || true
+[[ -f "${wifi_defaults}" ]] || {
+  echo "rootfs is missing the WiFi board defaults: /etc/default/histb-wifi" >&2
+  exit 1
+}
+cmp "${SCRIPT_DIR}/rootfs-overlay/etc/default/histb-wifi" "${wifi_defaults}"
+for program in wpa_supplicant wpa_cli; do
+  wifi_image="${AUDIT_ROOT}/integration/usr/sbin/${program}"
+  wifi_build="${HISTB_WORK_ROOT}/build/wpa-supplicant-2.10-histb-${HISTB_TARGET}/output/${program}"
+  mkdir -p "$(dirname "${wifi_image}")"
+  debugfs -R "dump -p /usr/sbin/${program} ${wifi_image}" "${RAW_IMAGE}" >/dev/null 2>&1 || true
+  [[ -f "${wifi_image}" ]] || {
+    echo "rootfs is missing the WiFi supplicant binary: /usr/sbin/${program}" >&2
+    exit 1
+  }
+  cmp "${wifi_build}" "${wifi_image}"
+  "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${wifi_image}"
+  # libnl is static; a shipped libnl dependency would shadow the vendor SONAME.
+  ! "${READELF}" -d "${wifi_image}" | grep -Fq 'Shared library: [libnl'
+done
+if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+  # rtl8xxxu.ko loads "rtlwifi/rtl8188fufw.bin" through request_firmware(); without
+  # it the interface never appears and the WiFi page stays empty.
+  wifi_firmware="${AUDIT_ROOT}/integration/lib/firmware/rtlwifi/rtl8188fufw.bin"
+  mkdir -p "$(dirname "${wifi_firmware}")"
+  debugfs -R "dump -p /lib/firmware/rtlwifi/rtl8188fufw.bin ${wifi_firmware}" \
+    "${RAW_IMAGE}" >/dev/null 2>&1 || true
+  [[ -f "${wifi_firmware}" ]] || {
+    echo "rootfs is missing the RTL8188FU firmware: /lib/firmware/rtlwifi/rtl8188fufw.bin" >&2
+    exit 1
+  }
+  [[ "$(sha256sum "${wifi_firmware}" | awk '{print $1}')" = \
+     "e6189d6d7032b83f0ed4284629c43db66262449a866f33fd329e611239f62e1f" ]] || {
+    echo "rootfs RTL8188FU firmware does not match the pinned image" >&2
+    exit 1
+  }
+  # The module must be in the /kmod list, otherwise S90modules never creates
+  # wlan0 before EmulationStation starts.
+  wifi_kmod_load="${AUDIT_ROOT}/integration/kmod/load"
+  mkdir -p "$(dirname "${wifi_kmod_load}")"
+  debugfs -R "dump -p /kmod/load ${wifi_kmod_load}" "${RAW_IMAGE}" >/dev/null 2>&1
+  grep -Fq 'insmod rtl8xxxu.ko' "${wifi_kmod_load}"
+fi
 
 inittab="${AUDIT_ROOT}/integration/etc/inittab"
 mkdir -p "$(dirname "${inittab}")"
@@ -416,7 +481,7 @@ libretro_core_info_files=${info_count}
 emulationstation_theme=${HISTB_THEME_NAME}@${HISTB_THEME_COMMIT}
 rootfs_free_bytes=${rootfs_free_bytes}
 rootfs_minimum_free_bytes=${MIN_ROOTFS_FREE_BYTES}
-integration_files_verified=18
+integration_files_verified=${integration_files_verified}
 shutdown_stop_before_umount=yes
 autostart_default=enabled
 storage_layout=${HISTB_ROOTFS_PART}-root-ext4

@@ -1,0 +1,6 @@
+#!/bin/sh
+#
+# PATH entry for the batocera-config dispatcher: the _ENABLEEMUELEC build of
+# EmulationStation calls "batocera-config wifi enable|disable", and the
+# implementation sits next to batocera-wifi in /emuelec/scripts/batocera.
+exec /emuelec/scripts/batocera/batocera-config "$@"

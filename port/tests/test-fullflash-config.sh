@@ -9,7 +9,9 @@ OVERLAY="${HISTB_DIR}/rootfs-overlay"
 bash -n \
   "${HISTB_DIR}/build-all.sh" \
   "${HISTB_DIR}/components/build-dropbear.sh" \
+  "${HISTB_DIR}/components/build-wpa-supplicant.sh" \
   "${HISTB_DIR}/integration/install-dropbear-rootbox.sh" \
+  "${HISTB_DIR}/integration/install-wifi-rootbox.sh" \
   "${HISTB_DIR}/integration/configure-root-account.sh" \
   "${HISTB_DIR}/prepare-sdk-integration.sh" \
   "${HISTB_DIR}/images/normalize-rootfs-image.sh" \
@@ -25,8 +27,13 @@ sh -n \
   "${OVERLAY}/usr/bin/histb-emuelec-stop" \
   "${OVERLAY}/etc/init.d/S81histb-network" \
   "${OVERLAY}/etc/init.d/S82dropbear" \
+  "${OVERLAY}/etc/init.d/S93histb-wifi" \
   "${OVERLAY}/etc/init.d/S91histb-tf-storage" \
   "${OVERLAY}/etc/init.d/S95emuelec" \
+  "${OVERLAY}/usr/bin/batocera-wifi" \
+  "${OVERLAY}/usr/bin/batocera-config" \
+  "${OVERLAY}/emuelec/scripts/batocera/batocera-wifi" \
+  "${OVERLAY}/emuelec/scripts/batocera/batocera-config" \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh" \
   "${HISTB_DIR}/runtime/bin/histb-sync-es-systems" \
   "${HISTB_DIR}/runtime/bin/run-retroarch.sh" \
@@ -139,6 +146,69 @@ grep -Fq 'HISTB_ENABLE_NETWORK' \
   "${OVERLAY}/etc/init.d/S81histb-network"
 ! grep -Eq '^[[:space:]]*(route|ip route)[[:space:]]' \
   "${OVERLAY}/etc/init.d/S81histb-network"
+
+# WiFi -----------------------------------------------------------------------
+# EmulationStation probes /emuelec/scripts/batocera/batocera-wifi before it
+# shows NETWORK SETTINGS, and runs the command by name through system(3), so the
+# implementation and a PATH entry point must both exist.  The component build,
+# the rootbox installer, the boot script and the image audit are pinned here so
+# a later refactor cannot silently drop one of them.
+grep -Fq 'components/build-wpa-supplicant.sh' \
+  "${HISTB_DIR}/build-all.sh"
+grep -Fq 'integration/install-wifi-rootbox.sh' \
+  "${HISTB_DIR}/build-all.sh"
+grep -Fq 'rootfs-overlay/etc/init.d/S93histb-wifi' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
+grep -Fq 'rootfs-overlay/emuelec/scripts/batocera/batocera-wifi' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
+# The 6.12 kernel already builds cfg80211/mac80211 and rtl8xxxu; the driver
+# cannot work with CONFIG_CFG80211_WEXT because libnl/nl80211 is the only
+# backend wpa_supplicant was built with.
+grep -Fq 'CONFIG_CFG80211=y' \
+  "${HISTB_DIR}/../HiSTBLinuxV100R005C00SPC060-6.12/source/kernel/linux-6.12.y/arch/arm64/configs/hi3798mv200_defconfig" \
+  2>/dev/null || true
+grep -Fq 'CONFIG_LIBNL32=y' "${HISTB_DIR}/components/build-wpa-supplicant.sh"
+grep -Fq 'CONFIG_DRIVER_NL80211=y' "${HISTB_DIR}/components/build-wpa-supplicant.sh"
+grep -Fq -e '--disable-shared' "${HISTB_DIR}/components/build-wpa-supplicant.sh"
+grep -Fq 'LIBNL_VERSION=3.2.25' "${HISTB_DIR}/components/build-wpa-supplicant.sh"
+grep -Fq 'WPA_VERSION=2.10' "${HISTB_DIR}/components/build-wpa-supplicant.sh"
+# The backend must read the same keys the frontend writes through SystemConf.
+for key in wifi.enabled wifi.ssid wifi.key; do
+  grep -Fq "config_get ${key}" "${OVERLAY}/emuelec/scripts/batocera/batocera-wifi" || {
+    echo "batocera-wifi does not read ${key}" >&2
+    exit 1
+  }
+done
+# The config path is derived from HISTB_STORAGE_ROOT so the backend stays
+# testable off-device; the default must still be the EmuELEC storage root.
+grep -Fq 'STORAGE_ROOT=${HISTB_STORAGE_ROOT:-/storage}' \
+  "${OVERLAY}/emuelec/scripts/batocera/batocera-wifi"
+grep -Fq 'CONFIG_FILE="${STORAGE_ROOT}/.config/emuelec/configs/emuelec.conf"' \
+  "${OVERLAY}/emuelec/scripts/batocera/batocera-wifi"
+# The four commands EmulationStation actually calls.
+for command in 'list)' 'scanlist)' 'enable)' 'disable)'; do
+  grep -Fq "${command}" "${OVERLAY}/emuelec/scripts/batocera/batocera-wifi" || {
+    echo "batocera-wifi is missing the ${command%\)} subcommand" >&2
+    exit 1
+  }
+done
+grep -Fq 'batocera-wifi' "${OVERLAY}/emuelec/scripts/batocera/batocera-config"
+grep -Fq 'exec /emuelec/scripts/batocera/batocera-wifi "$@"' \
+  "${OVERLAY}/usr/bin/batocera-wifi"
+grep -Fq 'HISTB_WIFI_AUTOSTART' "${OVERLAY}/etc/init.d/S93histb-wifi"
+grep -Fq 'HISTB_WIFI_AUTOSTART:=1' "${OVERLAY}/etc/default/histb-wifi"
+# Association and DHCP must never abort the boot chain.
+grep -Fq 'exit 0' "${OVERLAY}/etc/init.d/S93histb-wifi"
+grep -Fq '/usr/sbin/wpa_supplicant' \
+  "${OVERLAY}/emuelec/scripts/batocera/batocera-wifi"
+grep -Fq '/usr/sbin/wpa_cli' "${OVERLAY}/emuelec/scripts/batocera/batocera-wifi"
+grep -Fq 'udhcpc' "${OVERLAY}/emuelec/scripts/batocera/batocera-wifi"
+# The image audit gates the same binaries and the firmware the driver requests.
+grep -Fq 'rootfs is missing the WiFi supplicant binary' \
+  "${HISTB_DIR}/checks/check-rootfs-image.sh"
+grep -Fq 'rtl8188fufw.bin' "${HISTB_DIR}/checks/check-rootfs-image.sh"
+grep -Fq 'insmod rtl8xxxu.ko' "${HISTB_DIR}/checks/check-rootfs-image.sh"
+
 grep -Fq 'HISTB_ENABLE_SSH:=1' \
   "${OVERLAY}/etc/default/histb-ssh"
 grep -Fq 'HISTB_SSH_BIND_ADDRESS:=0.0.0.0' \

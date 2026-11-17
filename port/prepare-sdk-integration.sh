@@ -280,6 +280,7 @@ for required in \
   rootfs-overlay/etc/init.d/S90modules \
   rootfs-overlay/etc/init.d/S81histb-network \
   rootfs-overlay/etc/init.d/S82dropbear \
+  rootfs-overlay/etc/init.d/S93histb-wifi \
   rootfs-overlay/etc/init.d/S91histb-tf-storage \
   rootfs-overlay/etc/init.d/S95emuelec \
   rootfs-overlay/usr/sbin/histb-resize-root \
@@ -291,7 +292,11 @@ for required in \
   rootfs-overlay/usr/bin/histb-storage-guard \
   rootfs-overlay/usr/bin/histb-tf-storage \
   rootfs-overlay/usr/bin/histb-tf-core-select \
+  rootfs-overlay/usr/bin/batocera-wifi \
+  rootfs-overlay/usr/bin/batocera-config \
   rootfs-overlay/emuelec/scripts/emuelec-utils \
+  rootfs-overlay/emuelec/scripts/batocera/batocera-wifi \
+  rootfs-overlay/emuelec/scripts/batocera/batocera-config \
   target/install-release.sh; do
   [[ -x "${SCRIPT_DIR}/${required}" ]] || {
     echo "missing executable SDK integration input: ${SCRIPT_DIR}/${required}" >&2

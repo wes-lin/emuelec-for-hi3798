@@ -416,6 +416,43 @@ export HISTB_ROOT_PASSWORD_HASH='!'
 `HISTB_ENABLE_NETWORK=0`，或在 `/etc/default/histb-ssh` 中设置
 `HISTB_ENABLE_SSH=0`。这两个是运行时配置，编译前 `export` 不起作用。
 
+#### WiFi（仅 MV200 / 6.12）
+
+MV200 的 6.12 镜像内置 USB WiFi 支持，使用的是一颗 RTL8188FU
+（USB ID `0bda:f179`）网卡：
+
+| 组成     | 位置 / 说明                                                                                                     |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| 内核     | `CONFIG_CFG80211=y`、`CONFIG_MAC80211=y`、`CONFIG_RTL8XXXU=m`；`rtl8xxxu.ko` 由 S90modules 从 `/kmod/load` 插入 |
+| 固件     | `/lib/firmware/rtlwifi/rtl8188fufw.bin`                                                                         |
+| 用户态   | `/usr/sbin/wpa_supplicant`、`/usr/sbin/wpa_cli`（静态链接 libnl3，只带 nl80211 后端）                           |
+| 后端脚本 | `/emuelec/scripts/batocera/batocera-wifi` + `/usr/bin/batocera-wifi` 入口                                       |
+| 开机脚本 | `/etc/init.d/S93histb-wifi`，读取 `wifi.enabled` 决定是否自动连接                                               |
+| 板级默认 | `/etc/default/histb-wifi`（`HISTB_WIFI_AUTOSTART`、`HISTB_WIFI_INTERFACE`）                                     |
+
+在电视上进入 **MAIN MENU → NETWORK SETTINGS**；由于
+`batocera-wifi` 存在，该菜单项才会出现。打开 **ENABLE WIFI** 后填写
+**WIFI SSID** / **WIFI KEY**，按保存；连接成功显示 `WIFI ENABLED`，
+SSID、密码或关联失败则显示 `WIFI CONFIGURATION ERROR`。凭据由
+EmulationStation 写入 `/storage/.config/emuelec/configs/emuelec.conf`
+（`wifi.enabled`、`wifi.ssid`、`wifi.key`），密码不会写进日志。
+
+在盒子上手工排查（SSH 或串口）：
+
+```bash
+batocera-wifi status                    # interface / supplicant / wpa_state / ip
+batocera-wifi scanlist                  # 扫描到的 SSID，每行一个
+batocera-wifi enable "MySSID" "MyKey"   # 立即关联并启动 udhcpc
+batocera-wifi disable                   # 停止 wpa_supplicant 并关闭接口
+tail -n 40 /tmp/histb-wifi.log          # 后端日志（不含密码）
+lsmod | grep rtl8xxxu                   # 驱动是否已加载
+ip -4 addr show dev wlan0               # 是否拿到 DHCP 地址
+```
+
+`CONFIG_CFG80211_WEXT` 必须保持未设置：`wpa_supplicant` 只带 nl80211
+后端，WEXT ioctl 路径是死代码。MV100（4.4）没有这套内核与用户态组件，
+**NETWORK SETTINGS 不会出现**，WiFi 只在 MV200 / 6.12 目标上可用。
+
 ### 完整 p1–p9 / p1–p7 文件的边界
 
 离线组装器只把已经准备好的普通文件按固定大小拼成一个普通文件，不读取

@@ -1,0 +1,10 @@
+# Board-local WiFi defaults.  The credentials themselves live in
+# /storage/.config/emuelec/configs/emuelec.conf (wifi.enabled / wifi.ssid /
+# wifi.key), because EmulationStation's NETWORK SETTINGS page owns them.
+#
+# HISTB_WIFI_AUTOSTART=1 makes /etc/init.d/S93histb-wifi honour wifi.enabled at
+# boot.  Set it to 0 on a board that must never touch the radio at boot.
+: "${HISTB_WIFI_AUTOSTART:=1}"
+# Leave empty to use the first /sys/class/net/wlan* interface (wlan0 for the
+# RTL8188FU); pin a name only for a board with a different enumeration order.
+: "${HISTB_WIFI_INTERFACE:=}"

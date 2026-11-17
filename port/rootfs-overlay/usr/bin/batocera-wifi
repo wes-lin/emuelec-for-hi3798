@@ -1,0 +1,9 @@
+#!/bin/sh
+#
+# PATH entry for the WiFi backend.  EmulationStation runs the command through
+# system(3)/popen(3), i.e. "/bin/sh -c \"batocera-wifi list\""; busybox init
+# and /etc/profile both put /usr/bin on PATH, while /emuelec/scripts/batocera
+# is not a PATH directory.  The real implementation lives there because
+# ApiSystem::isScriptingSupported(WIFI) probes that exact path before the
+# NETWORK SETTINGS entry is shown.
+exec /emuelec/scripts/batocera/batocera-wifi "$@"

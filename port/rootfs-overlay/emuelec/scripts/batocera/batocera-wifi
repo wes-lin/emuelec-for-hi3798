@@ -1,0 +1,378 @@
+#!/bin/sh
+#
+# batocera-wifi - WiFi control backend for EmulationStation's
+# "NETWORK SETTINGS" page on the HiSTB EmuELEC port.
+#
+# EmulationStation is built with -D_ENABLEEMUELEC=1, so it drives WiFi through
+#   batocera-config wifi enable "<ssid>" "<key>"   (ApiSystem::enableWifi)
+#   batocera-config wifi disable                   (ApiSystem::disableWifi)
+#   batocera-wifi list                             (GuiWifi initial list)
+#   batocera-wifi scanlist                         (GuiWifi REFRESH)
+# Those four commands are the contract.  `list`/`scanlist` must print one SSID
+# per line and nothing else, because ApiSystem::executeEnumerationScript turns
+# every stdout line into a menu entry.  enable/disable must exit 0 only when
+# the operation really happened: ApiSystem::executeScript maps the exit status
+# of system() to the "WIFI ENABLED" / "WIFI CONFIGURATION ERROR" message box.
+#
+# Kernel side: cfg80211 + mac80211 + rtl8xxxu, with CONFIG_CFG80211_WEXT unset,
+# so wpa_supplicant's nl80211 driver is the only usable backend and libnl3 is
+# linked statically into the binary.  The interface is created by the USB
+# driver; /kmod/load inserts rtl8xxxu.ko during S90modules.
+#
+# Credentials are NOT persisted here.  The frontend writes wifi.enabled /
+# wifi.ssid / wifi.key through SystemConf, and GuiSettings::save() runs the
+# save function (which calls this script) *before* SystemConf::saveSystemConf()
+# rewrites emuelec.conf.  Writing the file here as well would therefore be
+# clobbered a moment later and could interleave with the frontend's own write.
+set -u
+
+STORAGE_ROOT=${HISTB_STORAGE_ROOT:-/storage}
+CONFIG_FILE="${STORAGE_ROOT}/.config/emuelec/configs/emuelec.conf"
+
+CTRL_DIR=/var/run/wpa_supplicant
+SUPPLICANT_CONF=/tmp/histb-wpa-supplicant.conf
+SUPPLICANT_PID=/var/run/wpa_supplicant.pid
+DHCP_PID=/var/run/udhcpc.wlan.pid
+LOG_FILE=/tmp/histb-wifi.log
+
+WPA_SUPPLICANT=/usr/sbin/wpa_supplicant
+WPA_CLI=/usr/sbin/wpa_cli
+UDHCPC=/sbin/udhcpc
+DHCP_SCRIPT=/usr/share/udhcpc/default.script
+
+# Board-local defaults (interface name, autostart policy).  Kept outside the
+# checked-in rootfs so a device variant can pin its own interface without
+# touching the build recipe.
+if [ -r /etc/default/histb-wifi ]; then
+    . /etc/default/histb-wifi
+fi
+: "${HISTB_WIFI_INTERFACE:=}"
+
+log_message()
+{
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo -)" "$*" \
+        >>"${LOG_FILE}" 2>/dev/null || true
+}
+
+fail()
+{
+    printf 'batocera-wifi: %s\n' "$*" >&2
+    log_message "error: $*"
+    exit 1
+}
+
+# ------------------------------------------------------------------ helpers --
+
+# The RTL8188FU creates wlan0 through mac80211, but a second dongle (or a
+# renamed interface) must not break the UI, so pick the first wireless netdev
+# instead of hard-coding the name.
+detect_interface()
+{
+    if [ -n "${HISTB_WIFI_INTERFACE}" ]; then
+        printf '%s\n' "${HISTB_WIFI_INTERFACE}"
+        return 0
+    fi
+    for candidate in /sys/class/net/wlan*; do
+        [ -e "${candidate}" ] || continue
+        printf '%s\n' "${candidate##*/}"
+        return 0
+    done
+    return 1
+}
+
+require_interface()
+{
+    IFACE=$(detect_interface) || return 1
+    [ -e "/sys/class/net/${IFACE}" ] || return 1
+    return 0
+}
+
+require_tools()
+{
+    [ -x "${WPA_SUPPLICANT}" ] || return 1
+    [ -x "${WPA_CLI}" ] || return 1
+    return 0
+}
+
+# wpa_cli's control socket lives below CTRL_DIR/<interface>; -p selects the
+# directory explicitly so it never depends on the compiled-in default.
+wpa()
+{
+    "${WPA_CLI}" -i "${IFACE}" -p "${CTRL_DIR}" "$@" 2>>"${LOG_FILE}"
+}
+
+supplicant_running()
+{
+    [ -s "${SUPPLICANT_PID}" ] || return 1
+    kill -0 "$(cat "${SUPPLICANT_PID}" 2>/dev/null)" 2>/dev/null || return 1
+    [ -S "${CTRL_DIR}/${IFACE}" ] || return 1
+    return 0
+}
+
+start_supplicant()
+{
+    if supplicant_running; then
+        return 0
+    fi
+    mkdir -p "${CTRL_DIR}" || return 1
+    chmod 0700 "${CTRL_DIR}" 2>/dev/null || true
+    # ap_scan=1 is the normal station mode; update_config is deliberately off
+    # because emuelec.conf is the single source of truth for credentials.
+    cat >"${SUPPLICANT_CONF}" <<EOF
+ctrl_interface=${CTRL_DIR}
+ap_scan=1
+EOF
+    log_message "starting wpa_supplicant on ${IFACE}"
+    "${WPA_SUPPLICANT}" -B -D nl80211 -i "${IFACE}" \
+        -c "${SUPPLICANT_CONF}" -P "${SUPPLICANT_PID}" \
+        >>"${LOG_FILE}" 2>&1 || return 1
+    attempt=0
+    while [ "${attempt}" -lt 10 ]; do
+        supplicant_running && return 0
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    return 1
+}
+
+stop_supplicant()
+{
+    if [ -s "${SUPPLICANT_PID}" ]; then
+        pid=$(cat "${SUPPLICANT_PID}" 2>/dev/null || true)
+        if [ -n "${pid}" ]; then
+            kill "${pid}" 2>/dev/null || true
+        fi
+        rm -f "${SUPPLICANT_PID}"
+    fi
+    # A stale socket from a killed supplicant makes the next wpa_cli call hang
+    # until its timeout, so drop the per-interface control file as well.
+    rm -f "${CTRL_DIR}/${IFACE}" 2>/dev/null || true
+}
+
+stop_dhcp()
+{
+    if [ -s "${DHCP_PID}" ]; then
+        pid=$(cat "${DHCP_PID}" 2>/dev/null || true)
+        if [ -n "${pid}" ]; then
+            kill "${pid}" 2>/dev/null || true
+        fi
+        rm -f "${DHCP_PID}"
+    fi
+}
+
+interface_up()
+{
+    ifconfig "${IFACE}" up 2>>"${LOG_FILE}"
+}
+
+interface_down()
+{
+    ifconfig "${IFACE}" down 2>>"${LOG_FILE}" || true
+}
+
+# BusyBox udhcpc daemonises once it has a lease, so the call returns instead of
+# blocking; default.bound installs the address, the default route and rewrites
+# /etc/resolv.conf (a symlink to /tmp/ppp/resolv.conf in the vendor rootbox).
+start_dhcp()
+{
+    [ -x "${UDHCPC}" ] || return 1
+    stop_dhcp
+    "${UDHCPC}" -i "${IFACE}" -b -p "${DHCP_PID}" -s "${DHCP_SCRIPT}" \
+        >>"${LOG_FILE}" 2>&1 || return 1
+    attempt=0
+    while [ "${attempt}" -lt 15 ]; do
+        if ip -4 addr show dev "${IFACE}" 2>/dev/null | grep -q 'inet '; then
+            log_message "dhcp lease acquired on ${IFACE}"
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    log_message "warning: no DHCP lease on ${IFACE}"
+    return 1
+}
+
+# config_get reads one key from emuelec.conf exactly like emuelec-utils does,
+# so values written by SystemConf round-trip unchanged.
+config_get()
+{
+    key=$1
+    [ -f "${CONFIG_FILE}" ] || return 0
+    awk -F= -v wanted="${key}" '
+        $0 !~ /^[#;]/ && $1 == wanted {
+            sub(/^[^=]*=/, "")
+            value=$0
+        }
+        END { if (value != "") print value }
+    ' "${CONFIG_FILE}"
+}
+
+# ------------------------------------------------------------- wifi commands --
+
+cmd_list()
+{
+    # Saved networks, i.e. the profiles currently known to wpa_supplicant.
+    # Nothing is printed when the daemon is not running: GuiWifi then shows its
+    # empty state and immediately falls back to a scan.
+    require_interface || return 0
+    require_tools || return 0
+    supplicant_running || return 0
+    wpa list_networks 2>/dev/null |
+        sed -n '2,$p' |
+        cut -f2 |
+        awk 'length($0) > 0 && !seen[$0]++'
+}
+
+cmd_scanlist()
+{
+    require_interface || fail "no wireless interface is present"
+    require_tools || fail "wpa_supplicant/wpa_cli are missing from the image"
+    interface_up
+    start_supplicant || fail "wpa_supplicant could not be started on ${IFACE}"
+
+    wpa scan >/dev/null 2>&1 || true
+    attempt=0
+    results=
+    while [ "${attempt}" -lt 8 ]; do
+        sleep 1
+        # scan_results prints a header line plus "bssid\tfreq\tsignal\tflags\tssid"
+        results=$(wpa scan_results 2>/dev/null |
+            awk -F'\t' 'NR > 1 && NF >= 5 && $5 != "" { print $5 }' |
+            awk '!seen[$0]++')
+        [ -n "${results}" ] && break
+        attempt=$((attempt + 1))
+    done
+    [ -n "${results}" ] && printf '%s\n' "${results}"
+    return 0
+}
+
+# Drop every network profile so repeated "ENABLE WIFI" presses cannot leave two
+# half-configured profiles competing for the same interface.
+clear_networks()
+{
+    for network_id in $(wpa list_networks 2>/dev/null | sed -n '2,$p' | cut -f1); do
+        case "${network_id}" in
+            ''|*[!0-9]*) continue ;;
+        esac
+        wpa remove_network "${network_id}" >/dev/null 2>&1 || true
+    done
+}
+
+wait_completed()
+{
+    attempt=0
+    while [ "${attempt}" -lt 30 ]; do
+        case "$(wpa status 2>/dev/null || true)" in
+            *wpa_state=COMPLETED*) return 0 ;;
+        esac
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    return 1
+}
+
+cmd_enable()
+{
+    ssid=${1:-}
+    key=${2:-}
+    [ -n "${ssid}" ] || fail "an SSID is required"
+
+    require_interface || fail "no wireless interface is present"
+    require_tools || fail "wpa_supplicant/wpa_cli are missing from the image"
+
+    interface_up
+    start_supplicant || fail "wpa_supplicant could not be started on ${IFACE}"
+
+    clear_networks
+    network_id=$(wpa add_network 2>/dev/null || true)
+    case "${network_id}" in
+        ''|*[!0-9]*) fail "wpa_supplicant refused a new network profile" ;;
+    esac
+    # The key itself is never written to the log; only the SSID is recorded.
+    log_message "configuring SSID '${ssid}' on ${IFACE}"
+    wpa set_network "${network_id}" ssid "\"${ssid}\"" >/dev/null 2>&1 ||
+        fail "the SSID could not be configured"
+    if [ -n "${key}" ]; then
+        wpa set_network "${network_id}" psk "\"${key}\"" >/dev/null 2>&1 ||
+            fail "the WPA key was rejected (WPA2 needs 8..63 characters)"
+    else
+        wpa set_network "${network_id}" key_mgmt NONE >/dev/null 2>&1 || true
+    fi
+    wpa enable_network "${network_id}" >/dev/null 2>&1 || true
+    wpa select_network "${network_id}" >/dev/null 2>&1 || true
+
+    if ! wait_completed; then
+        log_message "association with '${ssid}' did not complete"
+        fail "could not associate with '${ssid}'"
+    fi
+    log_message "associated with '${ssid}'"
+
+    # Association is the part this script can guarantee; a network without a
+    # DHCP server still leaves the user with a usable link-local state, so a
+    # missing lease is a warning rather than a configuration error.
+    start_dhcp || true
+    return 0
+}
+
+cmd_disable()
+{
+    require_interface || return 0
+    stop_dhcp
+    stop_supplicant
+    interface_down
+    log_message "wifi disabled on ${IFACE}"
+    return 0
+}
+
+cmd_boot()
+{
+    # Called by /etc/init.d/S93histb-wifi: honour the state the player picked
+    # in the frontend instead of inventing a second set of settings.
+    enabled=$(config_get wifi.enabled)
+    if [ "${enabled}" != "1" ]; then
+        log_message "wifi disabled in ${CONFIG_FILE}"
+        return 0
+    fi
+    ssid=$(config_get wifi.ssid)
+    key=$(config_get wifi.key)
+    if [ -z "${ssid}" ]; then
+        log_message "wifi enabled but no SSID is configured"
+        return 0
+    fi
+    cmd_enable "${ssid}" "${key}"
+}
+
+cmd_status()
+{
+    if ! require_interface; then
+        printf 'interface=none\nstate=no-wireless-interface\n'
+        return 1
+    fi
+    printf 'interface=%s\n' "${IFACE}"
+    if supplicant_running; then
+        printf 'supplicant=running\n'
+        wpa status 2>/dev/null | sed -n 's/^wpa_state=/state=/p'
+    else
+        printf 'supplicant=stopped\n'
+    fi
+    ip -4 addr show dev "${IFACE}" 2>/dev/null |
+        awk '/inet / { sub(/\/.*/, "", $2); print "ip=" $2; exit }'
+    return 0
+}
+
+case "${1:-}" in
+    list)     cmd_list ;;
+    scanlist) cmd_scanlist ;;
+    enable)   shift; cmd_enable "${1:-}" "${2:-}" ;;
+    disable)  cmd_disable ;;
+    boot)     cmd_boot ;;
+    status)   cmd_status ;;
+    '')
+        echo 'usage: batocera-wifi {list|scanlist|enable SSID [KEY]|disable|boot|status}' >&2
+        exit 2
+        ;;
+    *)
+        echo "batocera-wifi: unsupported command: $1" >&2
+        exit 2
+        ;;
+esac

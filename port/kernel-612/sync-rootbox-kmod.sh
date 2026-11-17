@@ -40,6 +40,10 @@ ROOTBOX_KMOD="${HISTB_OUT_ROOT}/rootbox/kmod"
 # this kernel does not ship, so replace instead of merging.
 rm -rf "${ROOTBOX_KMOD}"
 cp -a "${STAGED}" "${ROOTBOX_KMOD}"
+# Firmware must be available before /kmod/load inserts the Wi-Fi driver.
+CANDIDATE="${HISTB_PLATFORM_WORK:-${HISTB_KERNEL_612_SDK}/out/hi3798mv200_6.12/platform}/bookworm/kernel-candidate"
+mkdir -p "${HISTB_OUT_ROOT}/rootbox/lib/firmware/rtlwifi"
+cp "${CANDIDATE}/firmware/rtlwifi/rtl8188fufw.bin" "${HISTB_OUT_ROOT}/rootbox/lib/firmware/rtlwifi/"
 
 grep -q '^insmod ' "${ROOTBOX_KMOD}/load" || {
   echo "sync-rootbox-kmod: regenerated /kmod/load has no insmod lines" >&2
