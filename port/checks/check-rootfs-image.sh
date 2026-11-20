@@ -30,6 +30,7 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
+if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi); fi
 
 case "${AUDIT_ROOT}" in "${HISTB_WORK_ROOT}/build/"*) ;; *)
   echo "unsafe rootfs audit directory: ${AUDIT_ROOT}" >&2
@@ -72,6 +73,7 @@ python3 "${SCRIPT_DIR}/checks/check-ext4-resize.py" "${RAW_IMAGE}"
 
 debugfs -R "rdump /opt/emuelec ${IMAGE_DUMP_ROOT}" "${RAW_IMAGE}" >/dev/null 2>&1
 IMAGE_RUNTIME="${IMAGE_DUMP_ROOT}/emuelec"
+"${SCRIPT_DIR}/checks/check-ppsspp.sh" "${IMAGE_RUNTIME}"
 [[ -x "${IMAGE_RUNTIME}/bin/emulationstation" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/retroarch" ]]
 [[ -f "${IMAGE_RUNTIME}/BUILD-INFO" ]]

@@ -1,0 +1,56 @@
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -3,6 +3,10 @@
+ // If your platform is not supported, it is suggested to use Qt instead.
+ 
+ #include <cstdlib>
++#if defined(__linux__)
++#include <fcntl.h>
++#include <sys/ioctl.h>
++#endif
+ #include <unistd.h>
+ #include <pwd.h>
+ 
+@@ -803,6 +807,21 @@
+ 	} else {
+ 		joystick = nullptr;
+ 	}
++#if defined(__linux__)
++	// SDL's fbdev initialization can reset HIFB alpha after launcher setup.
++	// The launcher snapshots/restores the original state around this process.
++	if (getenv("HISTB_PPSSPP_FBDEV")) {
++		struct HistbAlpha { int enable, channel; unsigned char alpha0, alpha1, global, reserved; } alpha;
++		int fb = open("/dev/fb0", O_RDWR);
++		if (fb >= 0) {
++			if (ioctl(fb, _IOR('F', 92, HistbAlpha), &alpha) == 0) {
++				alpha.enable = 0; alpha.channel = 0; alpha.global = 255;
++				if (ioctl(fb, _IOW('F', 93, HistbAlpha), &alpha)) perror("HIFB opaque");
++			}
++			close(fb);
++		}
++	}
++#endif
+ 	EnableFZ();
+ 
+ 	int framecount = 0;
+--- a/SDL/SDLJoystick.cpp
++++ b/SDL/SDLJoystick.cpp
+@@ -1,4 +1,5 @@
+ #include <iostream>
++#include <cstdlib>
+ #include <string>
+ 
+ #include "Common/File/FileUtil.h"
+@@ -41,6 +42,12 @@
+ 		cout << "gamecontrollerdb.txt missing" << endl;
+ 	}
+ 	cout << "SUCCESS!" << endl;
++	// Port mappings override bundled defaults; user/TF mappings take priority.
++	for (const char *name : {"HISTB_GAMECONTROLLERDB", "HISTB_PPSSPP_CONTROLLERDB", "HISTB_PPSSPP_USER_CONTROLLERDB"}) {
++		const char *path = getenv(name);
++		if (path && *path && SDL_GameControllerAddMappingsFromFile(path) < 0)
++			cerr << "Unable to load controller mappings: " << path << endl;
++	}
+ 	setUpControllers();
+ }
+ 

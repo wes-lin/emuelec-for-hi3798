@@ -67,7 +67,12 @@ echo "[10/19] SDL2 Mali-fbdev (clean)"
 echo "[11/19] RetroArch (clean)"
 "${SCRIPT_DIR}/components/build-retroarch.sh"
 
-echo "[12/19] Current eleven-core libretro set (clean)"
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  echo "Standalone PPSSPP (GLES2, pinned FFmpeg)"
+  "${SCRIPT_DIR}/components/build-ppsspp.sh"
+fi
+
+echo "[12/19] Target libretro core set (clean)"
 "${SCRIPT_DIR}/components/build-libretro-cores.sh"
 
 echo "[13/19] EmulationStation and dependencies (clean)"
@@ -78,6 +83,7 @@ else
 fi
 
 echo "[14/19] Runtime staging and configuration tests"
+python3 "${SCRIPT_DIR}/tests/test-ppsspp-launcher.py"
 "${SCRIPT_DIR}/tests/test-runtime-exec.sh"
 "${SCRIPT_DIR}/tests/test-es-systems-upgrade.sh"
 "${SCRIPT_DIR}/tests/test-multicore-config.sh"

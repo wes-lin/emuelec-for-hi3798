@@ -367,6 +367,37 @@ FBNEO_SOURCE="$(prepare_source fbneo \
 stage_core "${FBNEO_SOURCE}/src/burner/libretro/fbneo_libretro.so" fbneo_libretro.so
 stage_licenses fbneo "${FBNEO_SOURCE}"
 
+# Dreamcast, NAOMI and Atomiswave use the asynchronous Flycast renderer.
+# Its audio producer remains clocked by ALSA while a frame is being drawn.
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  NAOMI_AUDIO_SOURCE="$(prepare_source flycast-naomi \
+    "${HISTB_WORK_ROOT}/cache/sources/flycast-4c293f30.tar.gz" \
+    4bd38f039530fde498ccbd004cbbd37a90533d6f34185a0f7aa18460c763325b \
+    parallel-dc-4c293f306bc16a265c2d768af5d0cea138426054)"
+  for compat_file in core/deps/xbrz/xbrz.cpp core/rec-ARM64/ngen_arm64.S core/rend/TexCache.h; do
+    sed -i 's/\r$//' "${NAOMI_AUDIO_SOURCE}/${compat_file}"
+  done
+  patch -d "${NAOMI_AUDIO_SOURCE}" -p1 --forward --batch --fuzz=0 \
+    < "${SCRIPT_DIR}/patches/flycast-naomi-GCC5-AArch64-HiSTB.patch"
+  patch -d "${NAOMI_AUDIO_SOURCE}" -p1 --forward --batch --fuzz=0 \
+    < "${SCRIPT_DIR}/patches/flycast-naomi-GLES2-Perf.patch"
+  patch -d "${NAOMI_AUDIO_SOURCE}" -p1 --forward --batch --fuzz=0 \
+    < "${SCRIPT_DIR}/patches/flycast-naomi-GLES2-Shader-Key.patch"
+  (
+    export CPATH="${HISTB_VENDOR_INCLUDE}${CPATH:+:${CPATH}}"
+    export CFLAGS="-O2 -I${HISTB_VENDOR_INCLUDE}"
+    export CXXFLAGS="${CFLAGS} -std=gnu++11"
+    make -C "${NAOMI_AUDIO_SOURCE}" -j"${JOBS}" \
+      platform=arm64_cortex_a53_gles2 ARCH=aarch64 \
+      FORCE_GLES=1 HAVE_GL2=1 HAVE_VULKAN=0 HAVE_OPENMP=0 \
+      GL_LIB="-L${HISTB_VENDOR_LIB} -lGLESv2" \
+      CC="${CC}" CXX="${CXX}" AR="${AR}" CC_AS="${CC}" LD="${CXX}"
+  )
+  stage_core "${NAOMI_AUDIO_SOURCE}/flycast_libretro.so" flycast_naomi_libretro.so
+  stage_licenses flycast_naomi "${NAOMI_AUDIO_SOURCE}"
+fi
+
+
 MAME_COMMIT=21256d24120b04916c5197d95b757635ca880fd9
 MAME_SOURCE="$(prepare_source mame2003-plus \
   "${HISTB_WORK_ROOT}/cache/sources/mame2003-plus-libretro-${MAME_COMMIT}.tar.gz" \

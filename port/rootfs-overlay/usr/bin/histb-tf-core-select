@@ -8,7 +8,7 @@ set -eu
 }
 CORE=$1
 case "${CORE}" in
-    fceumm|gambatte|gpsp|mgba|picodrive|snes9x2010|mednafen_pce_fast|pcsx_rearmed|fbneo|mame2003_plus) ;;
+    fceumm|gambatte|gpsp|mgba|melonds|picodrive|snes9x2010|mednafen_pce_fast|pcsx_rearmed|fbneo|mame2003_plus|flycast_naomi) ;;
     *) echo "unsupported TF core name: ${CORE}" >&2; exit 2 ;;
 esac
 

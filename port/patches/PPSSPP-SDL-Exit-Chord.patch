@@ -1,0 +1,19 @@
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -846,6 +846,16 @@
+ 		}
+ 		SDL_Event event, touchEvent;
+ 		while (SDL_PollEvent(&event)) {
++			// Match the frontend's Select+Start exit shortcut on one controller.
++			if (event.type == SDL_CONTROLLERBUTTONDOWN &&
++				(event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK || event.cbutton.button == SDL_CONTROLLER_BUTTON_START)) {
++				SDL_GameController *pad = SDL_GameControllerFromInstanceID(event.cbutton.which);
++				if (pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK) &&
++					SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)) {
++					g_QuitRequested = 1;
++					continue;
++				}
++			}
+ 			float mx = event.motion.x * g_dpi_scale_x;
+ 			float my = event.motion.y * g_dpi_scale_y;
+ 

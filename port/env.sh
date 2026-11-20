@@ -175,20 +175,20 @@ case "${HISTB_TARGET}" in
     # data partition (the MV100 profile uses mmcblk0p13 there).
     HISTB_DATA_PART_NUM=0
     HISTB_DATA_DEVICE=none
-    HISTB_ROOTFS_SIZE_MIB=436
-    HISTB_ROOTFS_LOGICAL_SIZE=457179136
+    HISTB_ROOTFS_SIZE_MIB=512
+    HISTB_ROOTFS_LOGICAL_SIZE=536870912
     HISTB_ROOTFS_MIN_FREE_BYTES=67108864
     HISTB_DISK_LAYOUT=seven
-    HISTB_DISK_TOTAL_MIB=482
+    HISTB_DISK_TOTAL_MIB=558
     HISTB_FLASH_TARGET_DESCRIPTION="Hi3798MV200 / verified seven-partition layout"
     HISTB_TARGET_ID=hi3798mv200-hi3798mv2dmo
 
     # The pinned upstream board config is the 32-bit / 384 MiB default.  This
-    # port installs a target-owned 64-bit / 436 MiB configuration set (board
+    # port installs a target-owned 64-bit / 512 MiB configuration set (board
     # config, eMMC partition table and bootargs) and verifies every checksum.
     HISTB_SDK_TARGET_CONFIG_REL=sdk-configs/hi3798mv200/hi3798mv2dmo_hi3798mv200_64bit_cfg.mak
-    HISTB_SDK_TARGET_CONFIG_SHA256=341eda7399afb4e5e7809bc5a9f91922fc85bcbc4599c0b8e769d6cd486d1cf1
-    HISTB_SDK_EMMC_PARTITIONS_SHA256=18c08f06afa18369b9886a7c4367c8ddd845b2cd35aecbf5286a6a222721bf31
+    HISTB_SDK_TARGET_CONFIG_SHA256=2bacddef6697959cf3ae7b3a6dd2b4bf001516fa8e2d8d8f96847002d8bf5435
+    HISTB_SDK_EMMC_PARTITIONS_SHA256=a6b01fdaef616f53f251d8de2f72eb3a0b4e9ce7db184bdd6b627a0be1268d7a
     # 4.4 bootargs reserve MMZ with mmz=ddr,...; the 6.12 device tree reserves
     # it instead, so that profile installs a different file (see below).
     HISTB_SDK_EMMC_BOOTARGS_REL=sdk-configs/hi3798mv200/emmc_bootargs.txt
@@ -290,7 +290,7 @@ esac
 export HISTB_THEME_COMMIT="9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f"
 export HISTB_THEME_ARCHIVE_NAME="Alekfull-NX-${HISTB_THEME_COMMIT}.tar.gz"
 export HISTB_THEME_SOURCE_SHA256="a649ca0fe13529e911a7dc5d53c495811cdcb9fb036451da1ac0c11e776ecb7a"
-export HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx arcade fbneo mame pgm ports"
+export HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx psp arcade fbneo mame pgm ports dreamcast naomi atomiswave"
 
 export HISTB_OUT_ROOT="$(readlink -m "${HISTB_OUT_ROOT:-${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}/out/${HISTB_SOC}/${HISTB_BOARD}}")"
 export HISTB_SDK_ROOT="$(readlink -m "${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}")"

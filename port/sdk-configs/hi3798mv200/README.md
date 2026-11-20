@@ -8,8 +8,8 @@ over the pinned SDK tree before `make` runs.
 
 | File                                     | Installed as                                            | Purpose                                                                                                |
 | ---------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `hi3798mv2dmo_hi3798mv200_64bit_cfg.mak` | `sdk/cfg.mak`                                           | 64-bit AArch64 user space, eMMC only, 436 MiB rootfs                                                   |
-| `emmc_partitions.xml`                    | `sdk/configs/hi3798mv200/prebuilts/emmc_partitions.xml` | seven partitions, rootfs at `p7` (46 MiB + 436 MiB)                                                    |
+| `hi3798mv2dmo_hi3798mv200_64bit_cfg.mak` | `sdk/cfg.mak`                                           | 64-bit AArch64 user space, eMMC only, 512 MiB rootfs                                                   |
+| `emmc_partitions.xml`                    | `sdk/configs/hi3798mv200/prebuilts/emmc_partitions.xml` | seven partitions, rootfs at `p7` (46 MiB + 512 MiB)                                                    |
 | `emmc_bootargs.txt`                      | `sdk/configs/hi3798mv200/prebuilts/emmc_bootargs.txt`   | `root=/dev/mmcblk0p7`, matching `blkdevparts`                                                          |
 | `SDK-rootbox-HiSTB.patch`                | `sdk/rootbox.mak` (applied)                             | EmuELEC overlay hook; SPC060-2 adds a `CFG_HI_ROOTFS_STRIP` block that the SPC050 patch does not match |
 

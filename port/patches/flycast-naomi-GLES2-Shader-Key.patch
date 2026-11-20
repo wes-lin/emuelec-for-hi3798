@@ -1,0 +1,29 @@
+--- a/core/rend/gles/gles.cpp
++++ b/core/rend/gles/gles.cpp
+@@ -343,6 +343,26 @@
+ 		u32 pp_FogCtrl, bool pp_Gouraud, bool pp_BumpMap, bool fog_clamping, bool trilinear,
+ 		bool palette)
+ {
++	// GLES2 has no flat/smooth qualifier; this bit generates identical GLSL.
++	if (gl.is_gles && gl.gl_major == 2)
++	{
++		pp_Gouraud = false;
++		if (!pp_Texture)
++		{
++			pp_IgnoreTexA = false;
++			pp_ShadInstr = 0;
++			palette = false;
++		}
++		else
++		{
++			if (pp_ShadInstr <= 1)
++				pp_UseAlpha = true; // texture replaces the base alpha
++			if (pp_BumpMap)
++				pp_IgnoreTexA = false;
++		}
++		if (pp_FogCtrl == 3)
++			pp_UseAlpha = true; // fog replaces the complete base color
++	}
+ 	u32 rv=0;
+ 
+ 	rv |= pp_InsideClipping;

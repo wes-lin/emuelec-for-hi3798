@@ -32,6 +32,8 @@ mkdir -p "${SOURCE_DIR}"
 git -C "${CACHE_REPO}" archive "${RETROARCH_COMMIT}" | tar -x -C "${SOURCE_DIR}"
 patch -d "${SOURCE_DIR}" -p1 --forward --batch \
   < "${SCRIPT_DIR}/patches/RetroArch-HiSTB.patch"
+patch -d "${SOURCE_DIR}" -p1 --forward --batch --fuzz=0 \
+  < "${SCRIPT_DIR}/patches/RetroArch-Mali-GL-Blend-Reset.patch"
 patch -d "${SOURCE_DIR}" -p1 --forward --batch \
   < "${SCRIPT_DIR}/patches/RetroArch-Reproducible-Build-Date.patch"
 

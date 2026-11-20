@@ -1,0 +1,13 @@
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -865,6 +865,10 @@
+ 		}
+ 		SDL_Event event, touchEvent;
+ 		while (SDL_PollEvent(&event)) {
++			if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE && getenv("HISTB_PPSSPP_FBDEV")) {
++				g_QuitRequested = 1;
++				continue;
++			}
+ 			// Match the frontend's Select+Start exit shortcut on one controller.
+ 			if (event.type == SDL_CONTROLLERBUTTONDOWN &&
+ 				(event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK || event.cbutton.button == SDL_CONTROLLER_BUTTON_START)) {

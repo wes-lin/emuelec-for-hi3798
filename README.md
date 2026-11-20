@@ -27,13 +27,13 @@ USB 或 TF 整盘，文件名不再区分介质；内核版本为 SDK 统一的
 - **支持的盒子**：默认目标仍是已经实机验证的 EC6108V9C / Hi3798MV100、
   1 GiB 内存、九分区布局。另提供 `HISTB_TARGET=mv200` 目标配置，按
   HiSTBLinuxV100R005C00SPC060-4.4 适配 Hi3798MV200（64 位 AArch64、七分区、
-  p7 rootfs、436 MiB）；该目标尚未完成真机验收，其他芯片或分区布局不能
+  p7 rootfs、512 MiB）；该目标尚未完成真机验收，其他芯片或分区布局不能
   直接套用。
 - **最后能生成什么**：一个可构建进 rootfs 分区（MV100 为 p9，MV200 为 p7）
   的 EmuELEC `rootfs` 分区镜像、应用发布包、构建日志和校验文件。仓库本身
   不提供可盲刷任意盒子的完整固件。
 - **普通玩家能做什么**：在电视上用 EmulationStation 浏览游戏，通过
-  RetroArch 和 10 个已移植核心运行自己合法持有的游戏；游戏、BIOS 和经过
+  RetroArch 和 12 个已移植核心运行自己合法持有的游戏；游戏、BIOS 和经过
   校验的核心可以放在 TF 卡上。
 - **大约需要多少资源**：最低预留 40 GiB，建议 50 GiB 以上；普通电脑完整
   构建大约 1–3 小时，首次下载速度和 CPU/磁盘性能会明显影响时间。
@@ -113,6 +113,7 @@ EmuELEC/
 │   ├── megadrive/
 │   ├── pce/
 │   ├── psx/
+│   ├── dreamcast/
 │   ├── arcade/
 │   ├── fbneo/
 │   ├── mame/
@@ -214,16 +215,19 @@ ext4 后运行 `./easy-build.sh`；引导脚本会根据 `WORKSPACE.lock` 自动
 版本。ZIP 是备用方式，首选仍是 `git clone --recurse-submodules`，因为更容易
 检查源码身份和更新。
 
+MV200 另集成独立 PPSSPP v1.13.2，支持内部与 TF 卡 PSP 游戏。配置、存档及构建说明见 [docs/PSP.md](docs/PSP.md)。
+
 ### 核心构建与 TF 成品目录
 
 首次构建直接运行 `./easy-build.sh` 或 `./build-flash-image.sh`。完整流程会从
 `SOURCES.lock` 下载并校验固定源码，并使用所选目标的 BSP 工具链重新构建
-11 个核心：MV100 为 32 位 ARMv7 EABI5 softfp，MV200 为 AArch64 LP64；
+MV100 的 11 个基础核心与 MV200 的 12 个核心：MV100 为 32 位 ARMv7 EABI5 softfp，MV200 为 AArch64 LP64；
 不会把 S905 镜像中的不兼容核心混入。SNES 只构建 Snes9x 2010，不构建
-Snes9x 2005；NDS 使用 melonDS（`melonds_libretro.so`）。MV200 下 gpsp 与
-pcsx_rearmed 的 64 位后端需要把 `lr` 汇编别名改写为 `x30`（binutils 2.25 的
-限制），对应补丁位于 `port/patches/`，构建时自动应用；11 个核心均已实测可在
-MV200 下编译并通过 ABI 检查。
+Snes9x 2005；NDS 使用 melonDS（`melonds_libretro.so`），Dreamcast 使用
+Flycast（`flycast_naomi_libretro.so`，走 GLES2 渲染，不依赖 Vulkan）。
+MV200 下 gpsp 与 pcsx_rearmed 的 64 位后端需要把 `lr` 汇编别名改写为 `x30`
+（binutils 2.25 的限制），对应补丁位于 `port/patches/`，构建时自动应用；
+MV200 的 12 个核心均已实测可在 MV200 下编译并通过 ABI 检查。
 
 mGBA 在 MV200 上另有一个音频修复：GBA 音频硬件会在运行时改变采样率，
 上游 libretro 层每次都通知前端，RetroArch 会因此重开 ALSA 并在本板卡上失败，
@@ -250,7 +254,7 @@ AArch64 LP64）、GLIBC 版本、动态依赖和 libretro 入口符号检查。�
 
 | 内容                            | 路径                                                                                                                                                                                                                        |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| sparse rootfs（按目标）         | `sdk/out/<soc>/<board>/image/emmc_image/rootfs_<大小>M.ext4`：MV100 为 `sdk/out/hi3798mv100/hi3798mdmo1g/image/emmc_image/rootfs_6846M.ext4`，MV200 为 `sdk/out/hi3798mv200/hi3798mv2dmo/image/emmc_image/rootfs_436M.ext4` |
+| sparse rootfs（按目标）         | `sdk/out/<soc>/<board>/image/emmc_image/rootfs_<大小>M.ext4`：MV100 为 `sdk/out/hi3798mv100/hi3798mdmo1g/image/emmc_image/rootfs_6846M.ext4`，MV200 为 `sdk/out/hi3798mv200/hi3798mv2dmo/image/emmc_image/rootfs_512M.ext4` |
 | HiBurn 用带版本 rootfs 镜像     | `artifacts/flash/*-<分区>-rootfs.img`（MV100 为 `*-p9-rootfs.img`，MV200 为 `*-p7-rootfs.img`）                                                                                                                             |
 | 可直接复制到 TF 的核心/手柄资源 | `artifacts/tf-card/`                                                                                                                                                                                                        |
 | MV200 USB 启动盘                | `artifacts/usb-boot/*-usb.img`、`.sha256`、`fastboot.bin`、`bootargs.bin` 和 `README.txt`（仅 MV200；镜像名形如 `*-p7-usb-usb.img`）                                                                                        |
@@ -351,7 +355,7 @@ emuelec-for-hi3798mv100/
 
 完整入口先构建厂商 SDK，再执行移植层 19 个阶段：SDK 集成、内核镜像、
 bootargs、内核模块暂存、Dropbear、wpa_supplicant/wpa_cli、alsa-lib（仅当厂商树
-缺少 64 位 libasound）、GLES2、GLES1、SDL2、RetroArch、11 个核心、
+缺少 64 位 libasound）、GLES2、GLES1、SDL2、RetroArch、12 个核心、
 EmulationStation、运行时暂存与 TF 成品打包、rootbox 合成、rootfs ext4、
 镜像规范化，以及 ABI/依赖/发布内容审计；MV200 还会额外生成 USB 启动盘镜像。
 任一阶段失败都会停止，不会把半成品报告为成功。
@@ -385,18 +389,19 @@ HISTB_SKIP_SDK_BUILD=1 ./scripts/build-workspace.sh
 
 ### 已移植核心
 
-| 系统                        | 核心                           | 固定提交                                                                                | rc177 真机状态                                                                           |
-| --------------------------- | ------------------------------ | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| NES                         | FCEUmm                         | `236ccdfc911e84c60fea6b9d0699c2d440a8de14`                                              | 装载/ABI 与 S905 来源真实 ROM 运行 PASS                                                  |
-| SNES                        | Snes9x 2010                    | `7db129b1ecdccb38cb4d7184bcbed39beed79656`                                              | 唯一 SNES 核心；不构建 Snes9x 2005；装载/ABI 与 S905 来源真实 ROM 运行 PASS              |
-| GB/GBC                      | Gambatte                       | `d9d6cd06382d1ced30de34d56d3609452323dab1`                                              | 装载/ABI 与无 TF 内置回退 PASS；S905 参考镜像没有对应 ROM，游戏运行 NOT RUN              |
-| GBA                         | gpSP / mGBA                    | `8d268a6bb2cd799f8f2791ebb544a7ef550cfc6f` / `c65e8a3d4666b0ea68a01578232452f31b185332` | 两者装载/ABI 与无 TF 内置回退 PASS；S905 参考镜像没有对应 ROM，游戏运行 NOT RUN          |
-| Mega Drive / SMS / CD / 32X | PicoDrive                      | `733c711a477a642fd2006d5a7a581b2790ec36b4`                                              | 装载/ABI 与 S905 来源真实 ROM 运行 PASS                                                  |
-| PC Engine                   | Beetle PCE Fast                | `2f623abd033257b969370b73d9da982dcb0c3fdd`                                              | 装载/ABI 与无 TF 内置回退 PASS；S905 参考镜像没有对应 ROM，游戏运行 NOT RUN              |
-| PlayStation                 | PCSX-ReARMed                   | `ba61a4fdee1f789e8012f205f1b63826667644fa`                                              | 装载/ABI 与无 TF 内置回退 PASS；S905 参考镜像没有对应 ROM，游戏运行 NOT RUN              |
-| Arcade                      | FinalBurn Neo / MAME 2003-Plus | `26f11fa9e43227a04953e20e8c7e4bf322cd53cb` / `21256d24120b04916c5197d95b757635ca880fd9` | 两者装载/ABI 与 S905 来源真实 ROM 运行 PASS；FBNeo 实际读取 S905 BIOS 树中的 NeoGeo BIOS |
+| 系统                        | 核心                           | 固定提交                                                                                | rc177 真机状态                                                                                            |
+| --------------------------- | ------------------------------ | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| NES                         | FCEUmm                         | `236ccdfc911e84c60fea6b9d0699c2d440a8de14`                                              | 装载/ABI 与 S905 来源真实 ROM 运行 PASS                                                                   |
+| SNES                        | Snes9x 2010                    | `7db129b1ecdccb38cb4d7184bcbed39beed79656`                                              | 唯一 SNES 核心；不构建 Snes9x 2005；装载/ABI 与 S905 来源真实 ROM 运行 PASS                               |
+| GB/GBC                      | Gambatte                       | `d9d6cd06382d1ced30de34d56d3609452323dab1`                                              | 装载/ABI 与无 TF 内置回退 PASS；S905 参考镜像没有对应 ROM，游戏运行 NOT RUN                               |
+| GBA                         | gpSP / mGBA                    | `8d268a6bb2cd799f8f2791ebb544a7ef550cfc6f` / `c65e8a3d4666b0ea68a01578232452f31b185332` | 两者装载/ABI 与无 TF 内置回退 PASS；S905 参考镜像没有对应 ROM，游戏运行 NOT RUN                           |
+| Mega Drive / SMS / CD / 32X | PicoDrive                      | `733c711a477a642fd2006d5a7a581b2790ec36b4`                                              | 装载/ABI 与 S905 来源真实 ROM 运行 PASS                                                                   |
+| PC Engine                   | Beetle PCE Fast                | `2f623abd033257b969370b73d9da982dcb0c3fdd`                                              | 装载/ABI 与无 TF 内置回退 PASS；S905 参考镜像没有对应 ROM，游戏运行 NOT RUN                               |
+| PlayStation                 | PCSX-ReARMed                   | `ba61a4fdee1f789e8012f205f1b63826667644fa`                                              | 装载/ABI 与无 TF 内置回退 PASS；S905 参考镜像没有对应 ROM，游戏运行 NOT RUN                               |
+| Dreamcast                   | Flycast                    | `4c293f306bc16a265c2d768af5d0cea138426054`                                              | 装载/ABI PASS（ELF64 AArch64、GLIBC_2.17，链接 Mali GLESv2，不依赖 Vulkan）；已测试上海牌局与斑鸠第一关；Evolution 2 开场通过，即时存档仍有稳定性限制 |
+| Arcade                      | FinalBurn Neo / MAME 2003-Plus | `26f11fa9e43227a04953e20e8c7e4bf322cd53cb` / `21256d24120b04916c5197d95b757635ca880fd9` | 两者装载/ABI 与 S905 来源真实 ROM 运行 PASS；FBNeo 实际读取 S905 BIOS 树中的 NeoGeo BIOS                  |
 
-2026-08-31 已通过各项目的官方 Git 仓库实时核对上述 10 个提交；它们当时均与
+2026-08-31 已通过各项目的官方 Git 仓库实时核对上述 11 个提交；它们当时均与
 各自默认分支 `HEAD` 完全一致。构建仍按 `SOURCES.lock` 固定提交和归档哈希，
 不会因为上游以后移动而悄悄改变输出。
 
@@ -547,7 +552,7 @@ ls -l /dev/fb0 /dev/mali
 ## 当前验收边界
 
 > 下列实机结论仅适用于 EC6108V9C / Hi3798MV100。MV200 目标配置已完成整条构建链
-> （含 RetroArch、EmulationStation、10 个 libretro 核心以及 rootbox 合成、ext4 镜像、
+> （含 RetroArch、EmulationStation、12 个 libretro 核心以及 rootbox 合成、ext4 镜像、
 > 发布包与 HiBurn 镜像打包），产物均为 ELF64 AArch64 并通过静态门禁；但尚未在本仓库
 > 记录的 Hi3798MV200 实机上完成启动、显示、声音、输入和刷写验收。
 

@@ -36,7 +36,10 @@ def main():
         "nes": "fceumm", "snes": "snes9x2010", "gb": "gambatte",
         "gba-mgba": "mgba", "nds": "melonds", "megadrive": "picodrive",
         "pce": "mednafen_pce_fast", "psx": "pcsx_rearmed",
-        "arcade": "mame2003_plus", "fbneo": "fbneo",
+        "psp": "ppsspp",
+    "dreamcast": "flycast_naomi",
+        "naomi": "flycast_naomi", "atomiswave": "flycast_naomi",
+        "arcade": "mame2003_plus", "cps1": "fbneo", "cps2": "fbneo", "cps3": "fbneo", "neogeo": "fbneo",
         "mame": "mame2003_plus", "pgm": "fbneo", "pgm2": "fbneo",
         "famicom": "fceumm",
         "tf-nes": "fceumm", "tf-snes": "snes9x2010",
@@ -44,6 +47,9 @@ def main():
         "tf-nds": "melonds",
         "tf-megadrive": "picodrive",
         "tf-pce": "mednafen_pce_fast", "tf-psx": "pcsx_rearmed",
+        "tf-psp": "ppsspp",
+    "tf-dreamcast": "flycast_naomi",
+        "tf-naomi": "flycast_naomi", "tf-atomiswave": "flycast_naomi",
         "tf-arcade": "mame2003_plus", "tf-fbneo": "fbneo",
         "tf-mame": "mame2003_plus", "tf-pgm": "fbneo",
         "tf-pgm2": "fbneo",
@@ -61,7 +67,10 @@ def main():
         name = node.findtext("name")
         core = expected[name]
         command = node.findtext("command") or ""
-        if core is None:
+        if core == "ppsspp":
+            prefix = "${HISTB_EE_ROOT}/bin/run-ppsspp.sh"
+            wanted_command = prefix + " %ROM%"
+        elif core is None:
             prefix = "/bin/sh"
             wanted_command = prefix + " %ROM%"
         else:
@@ -76,7 +85,7 @@ def main():
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
             actual = result.stdout.split(b"\0")[:-1]
-            wanted = ([core.encode()] if core else []) + [rom.encode()]
+            wanted = ([core.encode()] if core and core != "ppsspp" else []) + [rom.encode()]
             if actual != wanted:
                 raise AssertionError(f"{name}: {filename!r}: {actual!r} != {wanted!r}")
             checks += 1

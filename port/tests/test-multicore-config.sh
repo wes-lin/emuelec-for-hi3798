@@ -10,6 +10,7 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010
   mednafen_pce_fast pcsx_rearmed fbneo mame2003_plus
 )
+if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi); fi
 
 bash -n "${HISTB_DIR}/components/build-libretro-cores.sh" \
   "${HISTB_DIR}/components/build-retroarch.sh" \
@@ -276,8 +277,12 @@ expected = {
     "megadrive": "picodrive",
     "pce": "mednafen_pce_fast",
     "psx": "pcsx_rearmed",
+    "psp": "ppsspp",
+    "dreamcast": "flycast_naomi",
+    "naomi": "flycast_naomi",
+    "atomiswave": "flycast_naomi",
     "arcade": "mame2003_plus",
-    "fbneo": "fbneo",
+    "cps1": "fbneo", "cps2": "fbneo", "cps3": "fbneo", "neogeo": "fbneo",
     "mame": "mame2003_plus",
     "pgm": "fbneo",
     "pgm2": "fbneo",
@@ -290,6 +295,10 @@ expected = {
     "tf-megadrive": "picodrive",
     "tf-pce": "mednafen_pce_fast",
     "tf-psx": "pcsx_rearmed",
+    "tf-psp": "ppsspp",
+    "tf-dreamcast": "flycast_naomi",
+    "tf-naomi": "flycast_naomi",
+    "tf-atomiswave": "flycast_naomi",
     "tf-arcade": "mame2003_plus",
     "tf-fbneo": "fbneo",
     "tf-mame": "mame2003_plus",
@@ -304,7 +313,9 @@ if set(systems) != set(expected):
     raise SystemExit(f"unexpected ES systems: {sorted(systems)}")
 for name, core in expected.items():
     command = systems[name].findtext("command") or ""
-    if core is None:
+    if core == "ppsspp":
+        wanted = "run-ppsspp.sh %ROM%"
+    elif core is None:
         wanted = '/bin/sh %ROM%'
     else:
         wanted = f'run-retroarch.sh {core} %ROM%'
@@ -319,7 +330,7 @@ for name, core in expected.items():
 # the internal-card mapping on purpose).
 theme_map = {
     "arcade": "arcade", "tf-arcade": "arcade",
-    "fbneo": "fbneo", "tf-fbneo": "fbneo",
+    "tf-fbneo": "fbneo",
     "mame": "mame", "tf-mame": "mame",
     "pgm": "pgm", "tf-pgm": "pgm",
 }
@@ -334,4 +345,4 @@ PY
 python3 -B "${SCRIPT_DIR}/test-es-command-argv.py" \
   "${HISTB_DIR}/runtime/etc/emulationstation/es_systems.cfg"
 
-printf '%s\n' 'PASS: eleven-core build, package, launcher, ES mappings, and controller profiles'
+printf '%s\n' 'PASS: twelve-core build, package, launcher, ES mappings, and controller profiles'

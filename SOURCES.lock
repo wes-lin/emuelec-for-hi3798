@@ -29,3 +29,13 @@ libretro-core-info-f8c1149c628c13be63a6ea605f49f0a94fec1421.tar.gz|0dbe5fd3a0b8a
 SDL_GameControllerDB-af76f5b56a180aabf3553a8b2b1c0bb7022a3274.tar.gz|b3fd72a383bf03077164ee4619d56836f91458e1df8a1675e1489b8396c74e8f|https://api.github.com/repos/mdqinc/SDL_GameControllerDB/tarball/af76f5b56a180aabf3553a8b2b1c0bb7022a3274
 Alekfull-NX-9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f.tar.gz|a649ca0fe13529e911a7dc5d53c495811cdcb9fb036451da1ac0c11e776ecb7a|https://github.com/fagnerpc/Alekfull-NX/archive/9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f.tar.gz
 cmake-3.20.6-linux-x86_64.tar.gz|458777097903b0f35a0452266b923f0a2f5b62fe331e636e2dcc4b636b768e36|https://github.com/Kitware/CMake/releases/download/v3.20.6/cmake-3.20.6-linux-x86_64.tar.gz
+flycast-4c293f30.tar.gz|4bd38f039530fde498ccbd004cbbd37a90533d6f34185a0f7aa18460c763325b|https://codeload.github.com/libretro/parallel-dc/tar.gz/4c293f306bc16a265c2d768af5d0cea138426054
+ppsspp-main-9fe6338e3bf3.tar.gz|2c9e4eca749a6e2e83a54039817f1109babb9fd89e7f932937822770a04c5c4a|https://codeload.github.com/hrydgard/ppsspp/tar.gz/9fe6338e3bf397f8a009a51a282c139dfa180eb6
+ppsspp-ext-SPIRV-Cross-9acb9ec31f5a.tar.gz|9423aebd6ea4251c6ea736f0291066eb2b99b6f923151edd1a78ce9c29b46757|https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/9acb9ec31f5a8ef80ea6b994bb77be787b08d3d1
+ppsspp-ext-armips-7885552b2084.tar.gz|f8a03906135fb6f2932b80b7ef5991f39ccac46b36ec3690776fb38c69775c3d|https://codeload.github.com/Kingcom/armips/tar.gz/7885552b208493a6a0f21663770c446c3ba65576
+ppsspp-ext-glslang-dc11adde23c4.tar.gz|32edc362238d5b1136b2b40b0abdeef5a832e599554d2fcf75d7b08e4b0ed0bb|https://codeload.github.com/hrydgard/glslang/tar.gz/dc11adde23c455a24e13dd54de9b4ede8bdd7db8
+ppsspp-ext-miniupnp-3a87be33e797.tar.gz|1b1d2897f66835ea5eeec5851fe8757aca5afd86984107dcdc0e4b1ce2f2f8be|https://codeload.github.com/hrydgard/miniupnp/tar.gz/3a87be33e797ba947b2b2a5f8d087f6c3ff4d93e
+ppsspp-ext-native-tools-prebuilt-cbea79dc8fef.tar.gz|b0731b0a1ea0253d5639f5a0fcbe0a3c709032b7f959c1ce088947923dd02267|https://codeload.github.com/hrydgard/ppsspp-freetype/tar.gz/cbea79dc8fef4d9210e2bac7e7b9b5ff3388197a
+ppsspp-ext-rapidjson-73063f500261.tar.gz|896eb817fb2bc62a0a84ca65fac3e3c385b410e6dbf70d69c411e25776663e39|https://codeload.github.com/Tencent/rapidjson/tar.gz/73063f5002612c6bf64fe24f851cd5cc0d83eef9
+ppsspp-ext-zstd-a488ba114ec1.tar.gz|6726f0cad6f4fe6ba7a1c5942b253f45bd3f6671e7d706b4c9cf9d45b654d869|https://codeload.github.com/facebook/zstd/tar.gz/a488ba114ec17ea1054b9057c26a046fc122b3b6
+ppsspp-ffmpeg-3ad7ddb9.tar.gz|ab471002a909b0b984f90858d541079e11363195cd51c2801aedc38a48caa934|https://codeload.github.com/hrydgard/ppsspp-ffmpeg/tar.gz/3ad7ddb9eb2af898dce8c4b5e9a28b77b3f7ddd7

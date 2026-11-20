@@ -1,0 +1,14 @@
+--- a/UI/NativeApp.cpp
++++ b/UI/NativeApp.cpp
+@@ -475,6 +475,11 @@
+ 
+ 	// external_dir has all kinds of meanings depending on platform.
+ 	// on iOS it's even the path to bundled app assets. It's a mess.
++
++	// An A/B runtime supplies its own assets instead of the compiled-in prefix.
++	const char *histbAssets = getenv("HISTB_PPSSPP_ASSETS");
++	if (histbAssets && *histbAssets)
++		VFSRegister("", new DirectoryAssetReader(Path(histbAssets)));
+ 
+ 	// We want this to be FIRST.
+ #if PPSSPP_PLATFORM(IOS) || PPSSPP_PLATFORM(MAC)

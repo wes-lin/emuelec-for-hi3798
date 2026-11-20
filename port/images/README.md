@@ -2,14 +2,14 @@
 
 These tools run on the build host and operate on offline images:
 
-| Tool | Purpose |
-| --- | --- |
-| `normalize-rootfs-image.sh` | Normalize and audit the SDK sparse ext4 image |
-| `rootfs-image-lib.sh` | Shared host libsparse build helpers; sourced, not executed |
-| `sparse2raw.py` | Expand Android sparse images into raw files |
-| `split-android-sparse-raw-chunks.py` | Split sparse images into bounded transport chunks |
-| `check_sparse_ext4.py` | Compatibility checker installed into the vendor SDK |
-| `assemble_user_area.py` | Assemble the complete user area from raw partition images |
+| Tool                                 | Purpose                                                    |
+| ------------------------------------ | ---------------------------------------------------------- |
+| `normalize-rootfs-image.sh`          | Normalize and audit the SDK sparse ext4 image              |
+| `rootfs-image-lib.sh`                | Shared host libsparse build helpers; sourced, not executed |
+| `sparse2raw.py`                      | Expand Android sparse images into raw files                |
+| `split-android-sparse-raw-chunks.py` | Split sparse images into bounded transport chunks          |
+| `check_sparse_ext4.py`               | Compatibility checker installed into the vendor SDK        |
+| `assemble_user_area.py`              | Assemble the complete user area from raw partition images  |
 
 The resize-inode checker and repair tool is `../checks/check-ext4-resize.py`.
 
@@ -23,11 +23,11 @@ Two verified layouts are supported:
 | `--target`        | Target                     | Partitions | Output size |
 | ----------------- | -------------------------- | ---------- | ----------- |
 | `mv100` (default) | EC6108V9C / Hi3798MV100    | p1–p9      | 7456 MiB    |
-| `mv200`           | Hi3798MV200 / Hi3798MV2DMO | p1–p7      | 482 MiB     |
+| `mv200`           | Hi3798MV200 / Hi3798MV2DMO | p1–p7      | 558 MiB     |
 
 The inputs must be raw, expanded images of the exact audited logical sizes:
 MV100 1, 1, 4, 4, 4, 20, 64, 512 and 6846 MiB; MV200 1, 1, 4, 4, 4, 32 and
-436 MiB. Android sparse ext4 inputs must first be expanded with a compatible
+512 MiB. Android sparse ext4 inputs must first be expanded with a compatible
 `simg2img`. Supply p1–p8 (MV100) or p1–p6 (MV200) only from the same board
 layout and a lawful backup; use the freshly built rootfs for the final
 partition.

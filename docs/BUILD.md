@@ -412,7 +412,7 @@ export HISTB_TARGET=mv200
 | 分区布局         | 九分区                         | 七分区                                       |
 | rootfs 分区      | `p9`（`/dev/mmcblk0p9`）       | `p7`（`/dev/mmcblk0p7`）                     |
 | data/cadata 分区 | `p13`（仅防误用）              | 无（`HISTB_DATA_DEVICE=none`）               |
-| rootfs 大小      | 6846 MiB                       | 436 MiB                                      |
+| rootfs 大小      | 6846 MiB                       | 512 MiB                                      |
 | 参考 SDK         | `HiSTBLinuxV100R005C00SPC050`  | `HiSTBLinuxV100R005C00SPC060-4.4`            |
 | alsa-lib         | 使用厂商预置                   | 由 `components/build-alsa.sh` 自建 64 位版本 |
 
@@ -524,9 +524,12 @@ GB/GBC 仍上报其恒定的 131072 Hz。
 源码或补丁漂移就立即构建失败，而不是静默产出无声核心。`port/tests/test-multicore-config.sh`
 会校验构建脚本仍然引用该补丁、补丁仍然包含固定采样率与重采样调用。
 
-11 个核心（fceumm、gambatte、gpsp、mgba、melonds、picodrive、snes9x2010、
-mednafen_pce_fast、pcsx_rearmed、fbneo、mame2003_plus）均已在本仓库的 MV200
+12 个核心（fceumm、gambatte、gpsp、mgba、melonds、picodrive、snes9x2010、
+mednafen_pce_fast、pcsx_rearmed、fbneo、mame2003_plus、flycast_naomi）均已在本仓库的 MV200
 配置下完整编译，并通过 ELF ABI（ELF64 AArch64）、GLIBC 与 libretro 入口符号检查。
+其中 MV200 的 flycast_naomi（Dreamcast / NAOMI / Atomiswave）用 `FORCE_GLES=1 HAVE_VULKAN=0` 构建，
+链接厂商 Mali GLESv2；其 `libretro-core-info` 元数据由 `port/core-info/` 提供，
+因为固定的上游快照早于该核心。
 
 ### 7.4 第三步：完整编译
 
@@ -568,7 +571,7 @@ HISTB_JOBS=4 ./build-flash-image.sh 2>&1 | tee "logs/full-build-$(date +%Y%m%d-%
 | 1    | `Computer check passed.`                 | 电脑检查                                                                        | 同 7.1                                                         |
 | 2    | `Workspace ready.`                       | 准备源码                                                                        | 同 7.2（会再运行一次，很快）                                   |
 | 3    | `Downloading ...`、`Pinned ...`          | 下载 29 个源码包、2 个 Git 仓库和 CMake 3.20.6，逐个校验 SHA-256                | 保存在 `cache/sources/`，下次不再下载                          |
-| 4    | `SDK integration ready`                  | 生成 SDK 板级配置（按目标：MV100 p9/6846 MiB，MV200 p7/436 MiB），给 SDK 打补丁 | 可以重复执行                                                   |
+| 4    | `SDK integration ready`                  | 生成 SDK 板级配置（按目标：MV100 p9/6846 MiB，MV200 p7/512 MiB），给 SDK 打补丁 | 可以重复执行                                                   |
 | 5    | `Building the pinned HiSTBLinux SDK ...` | 编译厂商 SDK：内核、驱动、BusyBox、厂商库                                       | **最耗时**，维护者机器上约 36 分钟；这期间屏幕输出很多是正常的 |
 | 6    | `[1/19]`                                 | 再次确认 SDK 集成                                                               |                                                                |
 | 7    | `[2/19]`                                 | 6.12 内核镜像（`HISTB_KERNEL_SERIES=6.12` 时构建，4.4 跳过）                    | 产物在 `build/kernel-612/hi_kernel.bin`                        |
@@ -580,7 +583,7 @@ HISTB_JOBS=4 ./build-flash-image.sh 2>&1 | tee "logs/full-build-$(date +%Y%m%d-%
 | 13   | `[8/19]` `[9/19]`                        | EGL/GLES2、EGL/GLES1 图形冒烟测试程序                                           | 验证 Mali-450 fbdev 图形库能正确链接                           |
 | 14   | `[10/19]`                                | SDL2（Mali-fbdev 后端）                                                         |                                                                |
 | 15   | `[11/19]`                                | RetroArch                                                                       |                                                                |
-| 16   | `[12/19]`                                | 10 个 libretro 模拟器核心                                                       | 较耗时                                                         |
+| 16   | `[12/19]`                                | 12 个 libretro 模拟器核心                                                       | 较耗时                                                         |
 | 17   | `[13/19]`                                | EmulationStation 及其依赖                                                       | 较耗时，内存占用高                                             |
 | 18   | `[14/19]`                                | 运行时文件暂存、配置测试、生成 `artifacts/tf-card/`                             | 含 `test-wifi-backend.sh`                                      |
 | 19   | `[15/19]`                                | 合成 rootfs 目录（rootbox），装入 SSH、wpa_supplicant、设置 root 账户           | 6.12 时 `/kmod` 来自 `HISTB_KMOD_DIR`                          |
@@ -616,7 +619,7 @@ HISTB_JOBS=4 ./build-flash-image.sh 2>&1 | tee "logs/full-build-$(date +%Y%m%d-%
 | **MV200 USB 启动盘**                | `artifacts/usb-boot/*-usb.img`、`.sha256`、`fastboot.bin`、`bootargs.bin`、`README.txt`（仅 MV200；镜像名形如 `*-p7-usb-usb.img`）                        |
 | 应用发布包                          | `artifacts/releases/`                                                                                                                                     |
 | root 账户策略（默认密码还是自定义） | `artifacts/root-account-policy.txt`                                                                                                                       |
-| SDK 原始 rootfs sparse 镜像         | MV100：`sdk/out/hi3798mv100/hi3798mdmo1g/image/emmc_image/rootfs_6846M.ext4`；MV200：`sdk/out/hi3798mv200/hi3798mv2dmo/image/emmc_image/rootfs_436M.ext4` |
+| SDK 原始 rootfs sparse 镜像         | MV100：`sdk/out/hi3798mv100/hi3798mdmo1g/image/emmc_image/rootfs_6846M.ext4`；MV200：`sdk/out/hi3798mv200/hi3798mv2dmo/image/emmc_image/rootfs_512M.ext4` |
 | 移植层构建日志                      | `logs/histb-emuelec-build-all.log`                                                                                                                        |
 
 `artifacts/` 与 `logs/` 默认在仓库根目录；如果设置了 `HISTB_WORK_ROOT`（见
@@ -686,7 +689,7 @@ bootm 0x1FFFFC0
 完整构建会在最后一步执行 `packaging/package-usb-boot.sh`，自动生成：
 
 - `*-p7-usb-usb.img`：MBR 整盘镜像。p1 是 64 MiB FAT32（内含 `HIKERNEL.BIN`），
-  p2 是 ext4 rootfs（由 `rootfs_436M.ext4` 展开）；
+  p2 是 ext4 rootfs（由 `rootfs_512M.ext4` 展开）；
 - 同名 `.sha256` 校验文件；
 - `fastboot.bin` 与 `bootargs.bin`：带上自动探测 `bootcmd` 的 bootloader 副本；
 - `README.txt`。
@@ -889,8 +892,8 @@ Mesa、DRM/KMS 或 X11：
 
 > 2026-10-24：MV200 的完整流水线（14 个构建阶段）已完整跑通；2026-10-26
 > 新增的 USB 启动盘打包（第 15 步）也已单独验证通过。产物为
-> `out/hi3798mv200/hi3798mv2dmo/image/emmc_image/rootfs_436M.ext4`（Android sparse，
-> 457,179,136 字节逻辑大小）、`artifacts/flash/*-p7-rootfs.img`（HiBurn 用）与
+> `out/hi3798mv200/hi3798mv2dmo/image/emmc_image/rootfs_512M.ext4`（Android sparse，
+> 536,870,912 字节逻辑大小）、`artifacts/flash/*-p7-rootfs.img`（HiBurn 用）与
 > `artifacts/releases/*.tar.gz`；`checks/check-rootfs-image.sh` 审计结果为 `storage_layout=p7-root-ext4`、
 > `result=PASS`。这只证明构建与镜像门禁通过，**仍不等于实机验收**。
 
@@ -932,7 +935,7 @@ EmulationStation 不能同时占用它。`runtime/bin/run-retroarch.sh` 在启�
 | `HISTB_THEME_SOURCE_SHA256` | 归档 SHA-256，下载或缓存被篡改时 stage 直接失败          |
 | `HISTB_THEME_SYSTEMS`       | 必须存在独立 logo/封面的系统清单                         |
 
-为控制 MV200 436 MiB 的 rootfs，`stage-runtime.sh` 解包后删除
+为控制 MV200 512 MiB 的 rootfs，`stage-runtime.sh` 解包后删除
 `assets/arts/540p`、`assets/arts/720p` 和两套 systemview 变体，并把
 `theme.xml` 的 detailed 视图从 `./assets/arts/540p/${system.theme}.jpg`
 改为 `./assets/arts/${system.theme}.jpg`。改动记录在主题目录的
@@ -1049,7 +1052,7 @@ HISTB_JOBS=4 ./emuelec/tools/histb/components/build-libretro-cores.sh
 
 这只更新 `artifacts/tf-card/`，不会更新 rootfs 分区镜像。
 
-**只重新生成 MV200 USB 启动盘**（前提：`hi_kernel.bin` 与 `rootfs_436M.ext4`
+**只重新生成 MV200 USB 启动盘**（前提：`hi_kernel.bin` 与 `rootfs_512M.ext4`
 已存在；保持与完整编译相同的 `HISTB_WORK_ROOT` / `HISTB_SDK_ROOT` 环境变量）：
 
 ```bash
@@ -1125,3 +1128,19 @@ tail -n 100 logs/histb-emuelec-build-all.log
 - 停在哪个阶段（例如 `[7/18]`），以及报错前后约 50 行输出。
 
 贴日志前请检查，**不要** 贴出密码、私钥或自己的密码哈希。
+
+### MV200 Dreamcast / NAOMI / Atomiswave
+
+这三个平台（内置与 TF ROM 目录）均直接使用 Flycast，文件名为
+`flycast_naomi_libretro.so`。固定提交为
+`4c293f306bc16a265c2d768af5d0cea138426054`，源码和哈希见 `SOURCES.lock`。
+归档顶层目录及下载仓库沿用上游历史名称，不代表固件含有另一套核心。
+构建关闭 OpenMP，使用 GLES2 异步渲染和本移植的着色器优化补丁。
+
+默认启用音频同步，延迟请求值为 64 ms；慢速场景仍可能无法满帧。
+NAOMI、Atomiswave 保留 `/storage/savefiles/naomi-audio` 与
+`/storage/savestates/naomi-audio`；Dreamcast 使用
+`/storage/savefiles/dreamcast-flycast` 与 `/storage/savestates/dreamcast-flycast`，
+不会自动导入其他核心的即时存档。正式 BIOS/VMU 目录与原有游戏存档保留。
+经过 ABI、哈希校验的显式 TF 核心仍优先。MV100 未构建此 Flycast，
+因此运行时不显示这三个平台的菜单条目。

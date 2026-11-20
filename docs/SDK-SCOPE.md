@@ -18,9 +18,9 @@ replace sample material with production credentials, do not commit generated
 keys, and do not publish device-unique data. Review the SDK's own terms before
 redistributing it or any vendor binaries.
 
-The supported workflow changes only two SDK worktree files: `cfg.mak` is
+The supported workflow changes only a few SDK worktree files: `cfg.mak` is
 regenerated from the pinned board config with the target-specific rootfs size
-(MV100: p9 / 6846 MiB, MV200: p7 / 436 MiB), and `rootbox.mak` receives a
+(MV100: p9 / 6846 MiB, MV200: p7 / 512 MiB), `rootbox.mak` receives a
 target-owned patch to compose the EmuELEC overlay
 (MV100: `port/patches/SDK-rootbox-HiSTB.patch` for the SPC050 tree,
 MV200: `port/sdk-configs/hi3798mv200/SDK-rootbox-HiSTB.patch` for the
@@ -45,6 +45,15 @@ stay under `${HISTB_WORK_ROOT}/build/kernel-612/`, outside the vendor `out/`
 tree, so an SDK rebuild cannot silently substitute a 4.4 kernel for a matched
 6.12 pair. The kernel release and module vermagic are audited before the
 modules are copied into `/kmod`.
+
+The 6.12 tree stays SDK-owned: the board configuration is not replaced, but two
+rootfs facts are pinned to the profile because they decide the image the build
+emits and the table HiBurn loads. `make extfs` takes both the ext4 size and the
+`rootfs_<size>M.ext4` filename from `CFG_HI_EMMC_ROOTFS_SIZE`, so a stale value
+produces an image `env.sh` never looks for; and
+`configs/hi3798mv200/prebuilts/emmc_partitions.xml` is copied verbatim into the
+partition package, so its rootfs `Length`/`SelectFile` must match too. Only
+those keys and that one row are rewritten.
 
 The 6.12 SDK tree is not part of the pinned submodule and is not downloaded by
 this project's bootstrap; place it inside `HISTB_WORK_ROOT` yourself and do not

@@ -13,6 +13,7 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
+if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi); fi
 
 case "${PACKAGE_ROOT}" in
   "${HISTB_WORK_ROOT}/artifacts/tf-card") ;;
@@ -62,7 +63,7 @@ install -m 0644 "${OVERLAY}/share/licenses/SDL_GameControllerDB/LICENSE" \
 cat >"${CARD_ROOT}/TF-PACKAGE-INFO.txt" <<EOF
 target=${HISTB_TARGET_ID}
 abi=${HISTB_ABI_DESCRIPTION}
-core_count=11
+core_count=${#CORE_NAMES[@]}
 snes_core=snes9x2010
 contains_bios=0
 contains_roms=0
@@ -71,7 +72,7 @@ copy_scope=copy this EmuELEC directory to the TF card root, then add your licens
 EOF
 cat >"${PACKAGE_ROOT}/README.txt" <<EOF
 Copy the EmuELEC directory to the root of a TF card.
-This package contains eleven ${HISTB_TARGET_ID} (${HISTB_ABI_DESCRIPTION}) cores,
+This package contains twelve ${HISTB_TARGET_ID} (${HISTB_ABI_DESCRIPTION}) cores,
 checksums, controller mappings, and redistributable license files. It
 intentionally contains no BIOS or ROM. Add your own licensed files under
 EmuELEC/bios and EmuELEC/roms; see the repository README and docs/TF-CARD.md
@@ -94,5 +95,5 @@ core_count="$(find "${CARD_ROOT}/cores" -maxdepth 1 -type f -name '*_libretro.so
   sha256sum --check --status MANIFEST.sha256
 )
 
-printf 'PASS: copy-ready TF package: %s (11 cores, controller DB, no BIOS/ROM)\n' \
-  "${PACKAGE_ROOT}"
+printf 'PASS: copy-ready TF package: %s (%s cores, controller DB, no BIOS/ROM)\n' \
+  "${PACKAGE_ROOT}" "${#CORE_NAMES[@]}"

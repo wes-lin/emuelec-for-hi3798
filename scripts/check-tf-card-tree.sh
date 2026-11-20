@@ -31,6 +31,7 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
+if [[ "${SDK_ABI}" = aarch64 ]]; then CORE_NAMES+=(flycast_naomi); fi
 
 if find "${TREE}" -type d \( -iname bios -o -iname roms \) -print -quit | grep -q .; then
   echo "checked-in TF tree must not contain a BIOS/ROM directory" >&2
@@ -132,5 +133,5 @@ case "${SDK_ABI}" in
   armv7) abi_label='ARMv7 softfp' ;;
   aarch64) abi_label='AArch64 LP64' ;;
 esac
-printf 'PASS: checked-in TF tree has 10 %s cores, controller DB, complete hashes, and no BIOS/ROM\n' \
-  "${abi_label}"
+printf 'PASS: checked-in TF tree has %s %s cores, controller DB, complete hashes, and no BIOS/ROM\n' \
+  "${#CORE_NAMES[@]}" "${abi_label}"

@@ -22,7 +22,7 @@ CONTROLLER_DB_WORK="${HISTB_WORK_ROOT}/build/SDL_GameControllerDB"
 # The bundled theme is pinned in env.sh so the staging gate, the package gate,
 # the image audit and the tests cannot drift apart.  Upstream also ships 720p
 # and 540p art sets plus two extra system-view variants; this port drops them
-# because the 436 MiB rootfs has no budget for the duplicate art, and repoints
+# because the MV200 rootfs has no budget for the duplicate art, and repoints
 # the "detailed" gamelist view at the base 1080p art instead.  The change is
 # recorded in the staged HISTB-CHANGES.txt, as the theme licence requires.
 THEME_ARCHIVE="${HISTB_WORK_ROOT}/cache/sources/${HISTB_THEME_ARCHIVE_NAME}"
@@ -36,6 +36,12 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  CORE_NAMES+=(flycast_naomi)
+fi
+# This Flycast build uses port-owned metadata files. Other cores must come from the
+# pinned archive: a missing file there is a recipe drift, not a fallback case.
+CORE_INFO_OVERRIDE="${SCRIPT_DIR}/core-info"
 
 if [[ ! -d "${AUTOCONFIG_REPO}/.git" ]] ||
    ! git -C "${AUTOCONFIG_REPO}" cat-file -e "${AUTOCONFIG_COMMIT}^{commit}" 2>/dev/null; then
@@ -219,6 +225,14 @@ install -m 0755 "${RUNTIME_SOURCE}/bin/histb-controller-db-select" \
   "${OVERLAY}/bin/histb-controller-db-select"
 install -m 0755 "${RUNTIME_SOURCE}/bin/run-retroarch.sh" \
   "${OVERLAY}/bin/run-retroarch.sh"
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  for required in bin/PPSSPPSDL bin/histb-fb-alpha share/ppsspp/assets/ppge_atlas.zim share/licenses/ppsspp/sources.json; do
+    [[ -f "${OVERLAY}/${required}" ]] || { echo "missing PSP runtime: ${required}" >&2; exit 1; }
+  done
+  install -m 0755 "${RUNTIME_SOURCE}/bin/run-ppsspp.sh" "${OVERLAY}/bin/run-ppsspp.sh"
+  install -d "${OVERLAY}/etc/ppsspp"
+  install -m 0644 "${RUNTIME_SOURCE}/etc/ppsspp/"* "${OVERLAY}/etc/ppsspp/"
+fi
 install -m 0644 "${SCRIPT_DIR}/retroarch-histb.cfg" \
   "${OVERLAY}/etc/retroarch.cfg"
 install -d "${OVERLAY}/etc/retroarch-core-defaults"
@@ -226,6 +240,16 @@ cp -a "${RUNTIME_SOURCE}/etc/retroarch-core-defaults/." \
   "${OVERLAY}/etc/retroarch-core-defaults/"
 install -m 0644 "${RUNTIME_SOURCE}/etc/emulationstation/es_systems.cfg" \
   "${OVERLAY}/etc/emulationstation/es_systems.cfg"
+# PPSSPP is an MV200 standalone component; do not advertise it on MV100.
+if [[ "${HISTB_TARGET}" != mv200 ]]; then
+  python3 - "${OVERLAY}/etc/emulationstation/es_systems.cfg" <<'PYPSP'
+import sys,xml.etree.ElementTree as ET
+p=sys.argv[1];tree=ET.parse(p);root=tree.getroot()
+for system in list(root):
+    if system.findtext('name') in ('psp','tf-psp','dreamcast','tf-dreamcast','naomi','tf-naomi','atomiswave','tf-atomiswave'):root.remove(system)
+tree.write(p,encoding='utf-8',xml_declaration=True)
+PYPSP
+fi
 install -m 0644 "${RUNTIME_SOURCE}/etc/emulationstation/es_input.cfg" \
   "${OVERLAY}/etc/emulationstation/es_input.cfg"
 install -m 0644 "${CONTROLLER_DB_SOURCE}/gamecontrollerdb.txt" \
@@ -252,6 +276,9 @@ install -m 0755 "${EGL_ARTIFACTS}/histb-egl-gles1-smoke" \
 rm -f -- "${OVERLAY}/share/libretro/info/"*.info
 for core in "${CORE_NAMES[@]}"; do
   info="${CORE_INFO_SOURCE}/${core}_libretro.info"
+  if [[ -f "${CORE_INFO_OVERRIDE}/${core}_libretro.info" ]]; then
+    info="${CORE_INFO_OVERRIDE}/${core}_libretro.info"
+  fi
   [[ -f "${info}" ]] || {
     echo "missing pinned core metadata: ${info}" >&2
     exit 1
@@ -336,6 +363,7 @@ pcsx_rearmed=ba61a4fdee1f789e8012f205f1b63826667644fa
 fbneo=26f11fa9e43227a04953e20e8c7e4bf322cd53cb
 mame2003_plus=21256d24120b04916c5197d95b757635ca880fd9
 melonds=66b5d2634cd0a79030562811e6e05f5532f800ba
+flycast_naomi=4c293f306bc16a265c2d768af5d0cea138426054
 sdl_gamecontrollerdb=af76f5b56a180aabf3553a8b2b1c0bb7022a3274
 EOF
 {
@@ -348,5 +376,16 @@ EOF
     fi
   fi
 } >>"${OVERLAY}/BUILD-INFO"
+
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  cat > "${OVERLAY}/share/licenses/ppsspp/BUILD-INFO" <<PSPINFO
+version=1.13.2
+revision=9fe6338e3bf397f8a009a51a282c139dfa180eb6
+ffmpeg_revision=3ad7ddb9eb2af898dce8c4b5e9a28b77b3f7ddd7
+renderer=GLES2-SDL-Mali-fbdev
+binary_sha256=$(sha256sum "${OVERLAY}/bin/PPSSPPSDL" | awk '{print $1}')
+PSPINFO
+  printf 'ppsspp=1.13.2@9fe6338e3bf397f8a009a51a282c139dfa180eb6\n' >> "${OVERLAY}/BUILD-INFO"
+fi
 
 echo "Runtime launchers and minimum configuration staged at ${OVERLAY}"

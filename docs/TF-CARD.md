@@ -40,6 +40,7 @@ EmuELEC/
 │   ├── megadrive/
 │   ├── pce/
 │   ├── psx/
+│   ├── dreamcast/
 │   ├── arcade/
 │   ├── fbneo/
 │   ├── mame/
@@ -117,7 +118,7 @@ sha256sum *_libretro.so > cores.sha256
 
 选择器会逐项检查：
 
-1. 文件名属于 10 个支持核心之一；
+1. 文件名属于 12 个支持核心之一；
 2. `cores.sha256` 中恰好有一条对应记录且内容哈希相同；
 3. 文件 ABI 与运行中的系统一致（MV100：32 位 little-endian ARM ELF 且无 hard-float
    标志；MV200：64 位 little-endian AArch64 ELF）；
@@ -167,3 +168,7 @@ cat /proc/filesystems
 cat /proc/partitions
 mount | grep /media/emuelec-tf
 ```
+
+MV200 的 PSP 游戏可放入 `EmuELEC/roms/psp`，支持 ISO/CSO/PBP/ELF。
+使用镜像内置的独立 PPSSPP，不从 `cores/` 读取 libretro PSP 核心。
+配置、存档和退出方法见 [PSP.md](PSP.md)。

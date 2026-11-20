@@ -1,0 +1,15 @@
+--- a/gfx/drivers_context/mali_fbdev_ctx.c
++++ b/gfx/drivers_context/mali_fbdev_ctx.c
+@@ -246,6 +246,12 @@
+    mali_ctx_data_t *mali = (mali_ctx_data_t*)data;
+ 
+ #ifdef HAVE_EGL
++   /* Leave the same blend state as the OSD path before handing the Mali
++    * context back to a hardware-rendered core. Without this, presentation
++    * pacing depends on whether a message/FPS overlay was drawn. */
++   glDisable(GL_BLEND);
++   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++   glBlendEquation(GL_FUNC_ADD);
+    egl_swap_buffers(&mali->egl);
+ #endif
+ }

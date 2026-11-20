@@ -43,6 +43,41 @@ verify_sha256 "${SDK_CONFIG_SOURCE}" "${SDK_CONFIG_SHA256}" "pinned SDK configur
 if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
   # SDK owns the board config, partitions, bootloader and boot environment.
   # The application may stage rootfs integration but must not overwrite them.
+  #
+  # The rootfs size is the one exception: `make extfs` sizes and names the
+  # sparse image from cfg.mak's CFG_HI_EMMC_ROOTFS_SIZE, so a stale value
+  # emits rootfs_<other>M.ext4 while env.sh looks for
+  # ${HISTB_ROOTFS_IMAGE}.  Pin that single key to the profile instead of
+  # replacing the SDK-owned board configuration.
+  installed_rootfs_mib="$(awk -F= '$1 == "CFG_HI_EMMC_ROOTFS_SIZE" { print $2; count++ } END { if (count != 1) exit 1 }' \
+    "${SDK_BOARD_CONFIG}")" || {
+    echo "${SDK_BOARD_CONFIG} does not declare exactly one CFG_HI_EMMC_ROOTFS_SIZE" >&2
+    exit 1
+  }
+  if [[ "${installed_rootfs_mib}" != "${HISTB_ROOTFS_SIZE_MIB}" ]]; then
+    sed -i "s/^CFG_HI_EMMC_ROOTFS_SIZE=.*$/CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}/" \
+      "${SDK_BOARD_CONFIG}"
+  fi
+  [[ "$(grep -c "^CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}$" "${SDK_BOARD_CONFIG}")" = 1 ]] || {
+    echo "${SDK_BOARD_CONFIG} does not record CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}" >&2
+    exit 1
+  }
+  # The SDK prebuilt partition table is what HiTool/HiBurn loads, so its rootfs
+  # row must describe the image the build actually emits.  Only that row is
+  # rewritten; the rest of the table stays SDK-owned.
+  SDK_612_PARTITIONS="${HISTB_SDK_ROOT}/configs/${HISTB_SOC}/prebuilts/emmc_partitions.xml"
+  [[ -f "${SDK_612_PARTITIONS}" ]] || {
+    echo "SDK eMMC partition table is missing: ${SDK_612_PARTITIONS}" >&2
+    exit 1
+  }
+  sed -i \
+    -e "/PartitionName=\"rootfs\"/s/Length=\"[^\"]*\"/Length=\"${HISTB_ROOTFS_SIZE_MIB}M\"/" \
+    -e "/PartitionName=\"rootfs\"/s/SelectFile=\"[^\"]*\"/SelectFile=\"rootfs_${HISTB_ROOTFS_SIZE_MIB}M.ext4\"/" \
+    "${SDK_612_PARTITIONS}"
+  grep -Fq "\"rootfs_${HISTB_ROOTFS_SIZE_MIB}M.ext4\"" "${SDK_612_PARTITIONS}" || {
+    echo "${SDK_612_PARTITIONS} does not select rootfs_${HISTB_ROOTFS_SIZE_MIB}M.ext4" >&2
+    exit 1
+  }
   python3 "${HISTB_KERNEL_612_SDK}/scripts/kernel612/build/common-profile.py" check \
     --candidate "${HISTB_PLATFORM_WORK:-${HISTB_KERNEL_612_SDK}/out/hi3798mv200_6.12/platform}/bookworm/kernel-candidate"
   SDK_ACTIVE_CONFIG_LABEL=sdk-common

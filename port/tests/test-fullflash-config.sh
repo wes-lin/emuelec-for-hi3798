@@ -52,6 +52,16 @@ grep -Fq 'HISTB_DATA_DEVICE=none' "${PROFILE}"
 grep -Fq 'rootfs_${HISTB_ROOTFS_SIZE_MIB}M.ext4' "${PROFILE}"
 grep -Fq 'CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}' \
   "${HISTB_DIR}/prepare-sdk-integration.sh"
+# The 6.12 profile keeps the SDK-owned cfg.mak/partition table, but `make extfs`
+# sizes and names the sparse image from cfg.mak and HiBurn loads the prebuilt
+# partition table.  Both must be pinned to the profile size, otherwise the build
+# emits rootfs_<other>M.ext4 while env.sh looks for ${HISTB_ROOTFS_IMAGE}.
+grep -Fq 's/^CFG_HI_EMMC_ROOTFS_SIZE=.*$/CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}/' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
+grep -Fq 'Length=\"${HISTB_ROOTFS_SIZE_MIB}M\"' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
+grep -Fq 'SelectFile=\"rootfs_${HISTB_ROOTFS_SIZE_MIB}M.ext4\"' \
+  "${HISTB_DIR}/prepare-sdk-integration.sh"
 
 # The offline assembler must keep both verified partition tables available, so
 # an MV200 user-area file can never be built from the MV100 nine-partition map.
@@ -59,9 +69,9 @@ ASSEMBLER="${HISTB_DIR}/images/assemble_user_area.py"
 grep -Fq '"mv100": {' "${ASSEMBLER}"
 grep -Fq '"mv200": {' "${ASSEMBLER}"
 grep -Fq '("p9", 610, 6846)' "${ASSEMBLER}"
-grep -Fq '("p7", 46, 436)' "${ASSEMBLER}"
+grep -Fq '("p7", 46, 512)' "${ASSEMBLER}"
 grep -Fq '"total_mib": 7456' "${ASSEMBLER}"
-grep -Fq '"total_mib": 482' "${ASSEMBLER}"
+grep -Fq '"total_mib": 558' "${ASSEMBLER}"
 grep -Fq 'default="mv100"' "${ASSEMBLER}"
 grep -Fq 'ROOTFS_LOGICAL_SIZE="${HISTB_ROOTFS_LOGICAL_SIZE}"' \
   "${HISTB_DIR}/images/normalize-rootfs-image.sh"
@@ -241,7 +251,7 @@ grep -Fq 'HISTB_THEME_SOURCE_SHA256="a649ca0fe13529e911a7dc5d53c495811cdcb9fb036
   "${PROFILE}"
 grep -Fq 'HISTB_THEME_ARCHIVE_NAME="Alekfull-NX-${HISTB_THEME_COMMIT}.tar.gz"' \
   "${PROFILE}"
-grep -Fq 'HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx arcade fbneo mame pgm ports"' \
+grep -Fq 'HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx psp arcade fbneo mame pgm ports dreamcast naomi atomiswave"' \
   "${PROFILE}"
 grep -Fq 'HISTB_THEME_NAME:-Alekfull-NX' "${PROFILE}"
 grep -Fq 'themes/${HISTB_THEME_NAME}"' "${HISTB_DIR}/stage-runtime.sh"

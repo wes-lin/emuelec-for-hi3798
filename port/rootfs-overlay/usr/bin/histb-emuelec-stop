@@ -33,7 +33,8 @@ runtime_pids()
         matched=0
         while IFS= read -r argument; do
             case "${argument}" in
-                /opt/emuelec/bin/retroarch|/opt/emuelec/bin/emulationstation|\
+                /opt/emuelec/bin/PPSSPPSDL|/opt/emuelec/bin/retroarch|/opt/emuelec/bin/emulationstation|\
+                /storage/ee/releases/histb-emuelec-*/bin/PPSSPPSDL|\
                 /storage/ee/releases/histb-emuelec-*/bin/retroarch|\
                 /storage/ee/releases/histb-emuelec-*/bin/emulationstation)
                     matched=1

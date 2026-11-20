@@ -17,7 +17,7 @@ fi
 STORAGE_ROOT=${HISTB_STORAGE_ROOT:-/storage}
 HOME_ROOT=${STORAGE_ROOT}/ee/config
 case "$1" in
-    fceumm|gambatte|gpsp|mgba|melonds|picodrive|snes9x2010|mednafen_pce_fast|pcsx_rearmed|fbneo|mame2003_plus)
+    fceumm|gambatte|gpsp|mgba|melonds|picodrive|snes9x2010|mednafen_pce_fast|pcsx_rearmed|fbneo|mame2003_plus|flycast_naomi)
         [ "$#" -ge 2 ] || {
             echo "ROM argument is missing for core: $1" >&2
             exit 2
@@ -164,6 +164,16 @@ if [ -x /usr/bin/histb-tf-core-select ]; then
         echo "TF core unavailable or incompatible; using the built-in ${CORE} core" >&2
     fi
 fi
+# NAOMI audio compatibility selection. Preserve the existing arcade save paths.
+# Explicit TF cores retain their validated selection and save behavior.
+if [ "${CORE}" = flycast_naomi ] && [ "${CORE_SOURCE}" = builtin ]; then
+    case "${ROM}" in
+        "${STORAGE_ROOT}"/roms/naomi/*|"${TF_MOUNT}"/EmuELEC/roms/naomi/*|"${STORAGE_ROOT}"/roms/atomiswave/*|"${TF_MOUNT}"/EmuELEC/roms/atomiswave/*)
+            CORE_SOURCE=builtin-naomi-audio
+            ;;
+    esac
+fi
+# End NAOMI audio compatibility selection.
 if [ ! -r "${CORE_FILE}" ]; then
     echo "libretro core is not readable: ${CORE_FILE}" >&2
     exit 1
@@ -177,14 +187,34 @@ BIOS_ROOT=${STORAGE_ROOT}/roms/bios
 if [ "${ROM_SOURCE}" = tf ] && [ -d "${TF_MOUNT}/EmuELEC/bios" ]; then
     BIOS_ROOT=${TF_MOUNT}/EmuELEC/bios
 fi
+if [ "${CORE_SOURCE}" = builtin-naomi-audio ]; then
+    mkdir -p "${STORAGE_ROOT}/savefiles/naomi-audio" "${STORAGE_ROOT}/savestates/naomi-audio"
+fi
+FLYCAST_DC=false
+if [ "${CORE}" = flycast_naomi ]; then
+    case "${ROM}" in
+        "${STORAGE_ROOT}"/roms/dreamcast/*|"${TF_MOUNT}"/EmuELEC/roms/dreamcast/*)
+            FLYCAST_DC=true
+            mkdir -p "${STORAGE_ROOT}/savefiles/dreamcast-flycast" "${STORAGE_ROOT}/savestates/dreamcast-flycast"
+            ;;
+    esac
+fi
 RUNTIME_CONFIG=${HOME_ROOT}/retroarch-histb-runtime.cfg
 {
     printf 'joypad_autoconfig_dir = "%s/share/retroarch/autoconfig"\n' "${RUNTIME_ROOT}"
     printf 'libretro_directory = "%s/lib/libretro"\n' "${RUNTIME_ROOT}"
     printf 'libretro_info_path = "%s/share/libretro/info"\n' "${RUNTIME_ROOT}"
     printf 'system_directory = "%s"\n' "${BIOS_ROOT}"
-    printf 'savefile_directory = "%s/savefiles"\n' "${STORAGE_ROOT}"
-    printf 'savestate_directory = "%s/savestates"\n' "${STORAGE_ROOT}"
+    if [ "${CORE_SOURCE}" = builtin-naomi-audio ]; then
+        printf 'savefile_directory = "%s/savefiles/naomi-audio"\n' "${STORAGE_ROOT}"
+        printf 'savestate_directory = "%s/savestates/naomi-audio"\n' "${STORAGE_ROOT}"
+    elif [ "${FLYCAST_DC:-false}" = true ]; then
+        printf 'savefile_directory = "%s/savefiles/dreamcast-flycast"\n' "${STORAGE_ROOT}"
+        printf 'savestate_directory = "%s/savestates/dreamcast-flycast"\n' "${STORAGE_ROOT}"
+    else
+        printf 'savefile_directory = "%s/savefiles"\n' "${STORAGE_ROOT}"
+        printf 'savestate_directory = "%s/savestates"\n' "${STORAGE_ROOT}"
+    fi
     printf 'screenshot_directory = "%s/screenshots"\n' "${STORAGE_ROOT}"
     printf 'playlist_directory = "%s/playlists"\n' "${STORAGE_ROOT}"
     printf 'content_history_path = "%s/playlists/content_history.lpl"\n' "${STORAGE_ROOT}"
@@ -205,6 +235,7 @@ mv -f "${RUNTIME_CONFIG}.new" "${RUNTIME_CONFIG}"
 CORE_CONFIG_NAME=
 case "${CORE}" in
     melonds) CORE_CONFIG_NAME=melonDS ;;
+    flycast_naomi) CORE_CONFIG_NAME=Flycast ;;
 esac
 if [ -n "${CORE_CONFIG_NAME}" ]; then
     CORE_DEFAULTS=${RUNTIME_ROOT}/etc/retroarch-core-defaults/${CORE_CONFIG_NAME}
@@ -218,6 +249,29 @@ if [ -n "${CORE_CONFIG_NAME}" ]; then
         done
     fi
 fi
+
+# Keep compatibility saves isolated after RetroArch reloads core overrides.
+if [ "${CORE_SOURCE}" = builtin-naomi-audio ] || [ "${FLYCAST_DC:-false}" = true ]; then
+    FLYCAST_SAVE_SUBDIR=naomi-audio
+    FLYCAST_SYSTEM=naomi
+    if [ "${FLYCAST_DC:-false}" = true ]; then
+        FLYCAST_SYSTEM=dreamcast
+        FLYCAST_SAVE_SUBDIR=dreamcast-flycast
+    fi
+    case "${ROM:-}" in
+        "${STORAGE_ROOT}"/roms/atomiswave/*|"${TF_MOUNT:-/media/emuelec-tf}"/EmuELEC/roms/atomiswave/*) FLYCAST_SYSTEM=atomiswave ;;
+    esac
+    NAOMI_AUDIO_CONFIG=${HOME_ROOT}/.config/retroarch/config/Flycast/${FLYCAST_SYSTEM}.cfg
+    mkdir -p "$(dirname "${NAOMI_AUDIO_CONFIG}")"
+    touch "${NAOMI_AUDIO_CONFIG}"
+    if ! grep -Eq '^[[:space:]]*savefile_directory[[:space:]]*=' "${NAOMI_AUDIO_CONFIG}"; then
+        printf '\nsavefile_directory = "%s/savefiles/%s"\n' "${STORAGE_ROOT}" "${FLYCAST_SAVE_SUBDIR}" >>"${NAOMI_AUDIO_CONFIG}"
+    fi
+    if ! grep -Eq '^[[:space:]]*savestate_directory[[:space:]]*=' "${NAOMI_AUDIO_CONFIG}"; then
+        printf 'savestate_directory = "%s/savestates/%s"\n' "${STORAGE_ROOT}" "${FLYCAST_SAVE_SUBDIR}" >>"${NAOMI_AUDIO_CONFIG}"
+    fi
+fi
+# End compatibility override save isolation.
 
 export HISTB_EE_ROOT=${RUNTIME_ROOT}
 export HISTB_STORAGE_ROOT=${STORAGE_ROOT}

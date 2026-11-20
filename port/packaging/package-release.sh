@@ -11,6 +11,7 @@ source "${SCRIPT_DIR}/env.sh" >/dev/null
 # or partially copied output.
 "${SCRIPT_DIR}/stage-runtime.sh"
 "${SCRIPT_DIR}/checks/check-runtime-deps.sh"
+"${SCRIPT_DIR}/checks/check-ppsspp.sh"
 
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec"
 PACKAGE_ROOT="${HISTB_WORK_ROOT}/artifacts/releases"
@@ -36,6 +37,7 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
+if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi); fi
 
 case "${STAGE_ROOT}" in
   "${HISTB_WORK_ROOT}/build/"*) ;;
@@ -113,6 +115,11 @@ install -m 0755 \
   "${OVERLAY}/bin/histb-egl-gles1-smoke" \
   "${RELEASE_STAGE}/bin/"
 cp -a "${OVERLAY}/bin/resources" "${RELEASE_STAGE}/bin/"
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  install -m 0755 "${OVERLAY}/bin/PPSSPPSDL" "${OVERLAY}/bin/histb-fb-alpha" \
+    "${OVERLAY}/bin/run-ppsspp.sh" "${RELEASE_STAGE}/bin/"
+  cp -a "${OVERLAY}/share/ppsspp" "${RELEASE_STAGE}/share/"
+fi
 for core in "${CORE_NAMES[@]}"; do
   install -m 0755 "${OVERLAY}/lib/libretro/${core}_libretro.so" \
     "${RELEASE_STAGE}/lib/libretro/"
@@ -171,6 +178,7 @@ pcsx_rearmed=ba61a4fdee1f789e8012f205f1b63826667644fa
 fbneo=26f11fa9e43227a04953e20e8c7e4bf322cd53cb
 mame2003_plus=21256d24120b04916c5197d95b757635ca880fd9
 melonds=66b5d2634cd0a79030562811e6e05f5532f800ba
+flycast_naomi=4c293f306bc16a265c2d768af5d0cea138426054
 dropbear=2026.94
 dropbear_source_sha256=e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81
 joypad_autoconfig=033151045d378b64e712a92592467800d7924227

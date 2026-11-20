@@ -31,7 +31,10 @@ mkdir -p "${ES_CONFIG}" "${STATE_ROOT}/logs" "${STATE_ROOT}/diagnostics" \
     "${STORAGE_ROOT}/roms/gb" "${STORAGE_ROOT}/roms/gba" \
     "${STORAGE_ROOT}/roms/nds" \
     "${STORAGE_ROOT}/roms/megadrive" "${STORAGE_ROOT}/roms/pce" \
-    "${STORAGE_ROOT}/roms/psx" "${STORAGE_ROOT}/roms/arcade" \
+    "${STORAGE_ROOT}/roms/psp" \
+    "${STORAGE_ROOT}/roms/psx" "${STORAGE_ROOT}/roms/dreamcast" \
+    "${STORAGE_ROOT}/roms/naomi" "${STORAGE_ROOT}/roms/atomiswave" \
+    "${STORAGE_ROOT}/roms/arcade" \
     "${STORAGE_ROOT}/roms/fbneo" "${STORAGE_ROOT}/roms/mame" \
     "${STORAGE_ROOT}/roms/pgm" "${STORAGE_ROOT}/roms/pgm2" \
     "${STORAGE_ROOT}/roms/bios" \
