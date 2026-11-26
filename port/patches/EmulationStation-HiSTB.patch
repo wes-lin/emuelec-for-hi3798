@@ -319,3 +319,373 @@ diff --git a/es-app/src/EmulationStation.h b/es-app/src/EmulationStation.h
  
  #define RESOURCE_VERSION_STRING "5,27,0\0"
  #define RESOURCE_VERSION PROGRAM_VERSION_MAJOR,PROGRAM_VERSION_MINOR,PROGRAM_VERSION_MAINTENANCE
+
+diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
+@@ -24,6 +24,7 @@
+ #include "VolumeControl.h"
+ #include <SDL_events.h>
+ #include <algorithm>
++#include <cctype>
+ #include "platform.h"
+ 
+ #include "SystemConf.h"
+@@ -203,211 +204,191 @@
+ 
+ 	Window* window = mWindow;
+ 	std::string a;
++	// Upstream EmuELEC listed Amlogic mode names ("1080p60hz", "480cvbs") and
++	// applied them by writing /sys/class/display/mode.  The HiSTB video output
++	// driver exposes neither: it takes its own format names ("1080p60",
++	// "720p50") through /proc/msp/disp0 and rejects anything else.  Writing the
++	// Amlogic node silently did nothing, so the picker changed a config value
++	// and left the screen as it was.  Drive the real interface and report the
++	// outcome instead.
+ 	auto emuelec_video_mode = std::make_shared< OptionListComponent<std::string> >(mWindow, "VIDEO MODE", false);
+-        std::vector<std::string> videomode;
+-		videomode.push_back("1080p60hz");
+-		videomode.push_back("1080i60hz");
+-		videomode.push_back("720p60hz");
+-		videomode.push_back("720p50hz");
+-		videomode.push_back("480p60hz");
+-		videomode.push_back("480cvbs");
+-		videomode.push_back("576p50hz");
+-		videomode.push_back("1080p50hz");
+-		videomode.push_back("1080i50hz");
+-		videomode.push_back("576cvbs");
+-		videomode.push_back("Custom");
+-		videomode.push_back("-- AUTO-DETECTED RESOLUTIONS --");
+-   for(std::stringstream ss(getShOutput(R"(/emuelec/scripts/emuelec-utils resolutions)")); getline(ss, a, ','); ) {
+-        videomode.push_back(a);
++	std::vector<std::string> videomode;
++	// HI_DRV_DISP_FMT names accepted by DispGetFmtbyString() on this SoC.
++	videomode.push_back("1080p60");
++	videomode.push_back("1080p50");
++	videomode.push_back("1080p30");
++	videomode.push_back("1080p25");
++	videomode.push_back("1080p24");
++	videomode.push_back("1080i60");
++	videomode.push_back("1080i50");
++	videomode.push_back("720p60");
++	videomode.push_back("720p50");
++	videomode.push_back("576p50");
++	videomode.push_back("480p60");
++	videomode.push_back("pal");
++	videomode.push_back("ntsc");
++	// The running format as the driver reports it, so the list always contains
++	// the current value even when it was set by the bootloader or EDID.  The
++	// driver spells its formats in upper case ("1080P60") while the accepted
++	// command names are lower case, so every comparison here ignores case.
++	std::string runningMode = getShOutput(R"(/emuelec/scripts/emuelec-utils resolutions)");
++	std::string runningModeLower = runningMode;
++	std::transform(runningModeLower.begin(), runningModeLower.end(), runningModeLower.begin(), ::tolower);
++	for(std::stringstream ss(runningMode); getline(ss, a, ','); ) {
++		if (a.empty())
++			continue;
++		std::string lowered = a;
++		std::transform(lowered.begin(), lowered.end(), lowered.begin(), ::tolower);
++		if (std::find(videomode.cbegin(), videomode.cend(), lowered) == videomode.cend())
++			videomode.push_back(lowered);
+ 	}
+-		for (auto it = videomode.cbegin(); it != videomode.cend(); it++) {
+-		emuelec_video_mode->add(*it, *it, SystemConf::getInstance()->get("ee_videomode") == *it); }
+-		s->addWithLabel(_("VIDEO MODE"), emuelec_video_mode);
++	std::string savedMode = SystemConf::getInstance()->get("ee_videomode");
++	for (auto it = videomode.cbegin(); it != videomode.cend(); it++) {
++		bool selected = savedMode == *it;
++		// Nothing saved yet: show what the box is actually running.
++		if (savedMode.empty() && !runningModeLower.empty())
++			selected = runningModeLower.compare(0, it->size(), *it) == 0 && runningModeLower[it->size()] == ',';
++		emuelec_video_mode->add(*it, *it, selected);
++	}
++	s->addWithLabel(_("VIDEO MODE"), emuelec_video_mode);
+ 	   	
+ 		s->addSaveFunc([this, emuelec_video_mode, window] {
+-		
+-		//bool v_need_reboot = false;
+-	
++
+ 		if (emuelec_video_mode->changed()) {
+ 			std::string selectedVideoMode = emuelec_video_mode->getSelected();
+-		if (emuelec_video_mode->getSelected() != "-- AUTO-DETECTED RESOLUTIONS --") { 
+-			if (emuelec_video_mode->getSelected() != "Custom") {
+-			std::string msg = _("You are about to set EmuELEC resolution to:") +"\n" + selectedVideoMode + "\n";
+-			msg += _("Do you want to proceed ?");
+-		
++			std::string msg = _("You are about to set the display mode to:") + "\n" + selectedVideoMode + "\n\n";
++			msg += _("If the screen stays black for more than 15 seconds, wait: the mode is reverted automatically or the console reboots into the last working one.");
++
+ 			window->pushGui(new GuiMsgBox(window, msg,
+-				_("YES"), [selectedVideoMode] {
+-					runSystemCommand("echo "+selectedVideoMode+" > /sys/class/display/mode", "", nullptr);
++				_("YES"), [selectedVideoMode, window] {
++					// emuelec-utils applies the mode through the driver's real
++					// interface and returns non-zero when it was rejected, so a
++					// refusal is reported instead of silently changing a config
++					// value the panel never honoured.
++					std::string command = "/emuelec/scripts/emuelec-utils setres " + selectedVideoMode;
++					int rc = runSystemCommand(command, "", nullptr);
++					if (rc != 0)
++					{
++						window->pushGui(new GuiMsgBox(window, _("THE DISPLAY DRIVER REJECTED THAT MODE")));
++						return;
++					}
+ 					SystemConf::getInstance()->set("ee_videomode", selectedVideoMode);
+ 					LOG(LogInfo) << "Setting video to " << selectedVideoMode;
+-					runSystemCommand("/storage/.config/emuelec/scripts/setres.sh", "", nullptr);
+ 					SystemConf::getInstance()->saveSystemConf();
+-				//	v_need_reboot = true;
+-				}, _("NO"),nullptr));
+-		
+-		} else { 
+-			if(Utils::FileSystem::exists("/storage/.config/EE_VIDEO_MODE")) {
+-				runSystemCommand("echo $(cat /storage/.config/EE_VIDEO_MODE) > /sys/class/display/mode", "", nullptr);
+-				LOG(LogInfo) << "Setting custom video mode from /storage/.config/EE_VIDEO_MODE to " << runSystemCommand("cat /storage/.config/EE_VIDEO_MODE", "", nullptr);
+-				SystemConf::getInstance()->set("ee_videomode", selectedVideoMode);
+-				SystemConf::getInstance()->saveSystemConf();
+-				//v_need_reboot = true;
+-			} else { 
+-				if(Utils::FileSystem::exists("/flash/EE_VIDEO_MODE")) {
+-				runSystemCommand("echo $(cat /flash/EE_VIDEO_MODE) > /sys/class/display/mode", "", nullptr);
+-				LOG(LogInfo) << "Setting custom video mode from /flash/EE_VIDEO_MODE to " << runSystemCommand("cat /flash/EE_VIDEO_MODE", "", nullptr);
+-				SystemConf::getInstance()->set("ee_videomode", selectedVideoMode);
+-				SystemConf::getInstance()->saveSystemConf();
+-				//v_need_reboot = true;
+-					} else {
+-					runSystemCommand("echo " + SystemConf::getInstance()->get("ee_videomode")+ " > /sys/class/display/mode", "", nullptr);
+-					std::string msg = "/storage/.config/EE_VIDEO_MODE or /flash/EE_VIDEO_MODE not found";
+-					window->pushGui(new GuiMsgBox(window, msg,
+-				"OK", [selectedVideoMode] {
+-					LOG(LogInfo) << "EE_VIDEO_MODE was not found! Setting video mode to " + SystemConf::getInstance()->get("ee_videomode");
+-			}));
+-					}
+-				}
+-			}
+-		   }	
+-			//if (v_need_reboot)
+-		 	mWindow->displayNotificationMessage(_U("\uF011  ") + _("A REBOOT OF THE SYSTEM IS REQUIRED TO APPLY THE NEW CONFIGURATION"));
+-		 }
++				}, _("NO"), nullptr));
++		}
+ 		});
+-		
++
++		// Upstream offered "0,0" .. "1,1" as opaque card/device pairs.  On this
++		// SoC the only playback PCM is the AIAO card, so the list is built from
++		// the real ALSA names and "auto" keeps RetroArch's default.  The value
++		// is read back by run-retroarch.sh, which maps it to RetroArch's
++		// audio_device.
+ 		auto emuelec_audiodev_def = std::make_shared< OptionListComponent<std::string> >(mWindow, "AUDIO DEVICE", false);
+ 		std::vector<std::string> Audiodevices;
+ 		Audiodevices.push_back("auto");
+ 		Audiodevices.push_back("0,0");
+ 		Audiodevices.push_back("0,1");
+ 		Audiodevices.push_back("1,0");
+-		Audiodevices.push_back("1,1");
+-		
++
+ 		auto AudiodevicesS = SystemConf::getInstance()->get("ee_audio_device");
+ 		if (AudiodevicesS.empty())
+-		AudiodevicesS = "auto";
+-		
++			AudiodevicesS = "auto";
++
+ 		for (auto it = Audiodevices.cbegin(); it != Audiodevices.cend(); it++)
+-		emuelec_audiodev_def->add(*it, *it, AudiodevicesS == *it);
+-		
++			emuelec_audiodev_def->add(*it, *it, AudiodevicesS == *it);
++
+ 		s->addWithLabel(_("AUDIO DEVICE"), emuelec_audiodev_def);
+ 		s->addSaveFunc([emuelec_audiodev_def] {
+-			if (emuelec_audiodev_def->changed()) {
+-				std::string selectedaudiodev = emuelec_audiodev_def->getSelected();
+-				SystemConf::getInstance()->set("ee_audio_device", selectedaudiodev);
+-				SystemConf::getInstance()->saveSystemConf();
+-			}
+-		});
+-		
+-       auto bluetoothd_enabled = std::make_shared<SwitchComponent>(mWindow);
+-		bool btbaseEnabled = SystemConf::getInstance()->get("ee_bluetooth.enabled") == "1";
+-		bluetoothd_enabled->setState(btbaseEnabled);
+-		s->addWithLabel(_("ENABLE BLUETOOTH"), bluetoothd_enabled);
+-		s->addSaveFunc([bluetoothd_enabled] {
+-			if (bluetoothd_enabled->changed()) {
+-			if (bluetoothd_enabled->getState() == false) {
+-				runSystemCommand("systemctl stop bluetooth", "", nullptr); 
+-				runSystemCommand("rm /storage/.cache/services/bluez.conf", "", nullptr); 
+-			} else { 
+-				runSystemCommand("mkdir -p /storage/.cache/services/", "", nullptr);
+-				runSystemCommand("touch /storage/.cache/services/bluez.conf", "", nullptr);
+-				runSystemCommand("systemctl start bluetooth", "", nullptr);
+-			}
+-                bool bluetoothenabled = bluetoothd_enabled->getState();
+-                SystemConf::getInstance()->set("ee_bluetooth.enabled", bluetoothenabled ? "1" : "0");
+-				SystemConf::getInstance()->saveSystemConf();
+-			}
++			if (!emuelec_audiodev_def->changed())
++				return;
++			std::string selectedaudiodev = emuelec_audiodev_def->getSelected();
++			SystemConf::getInstance()->set("ee_audio_device", selectedaudiodev);
++			SystemConf::getInstance()->saveSystemConf();
+ 		});
+ 
+-       auto sshd_enabled = std::make_shared<SwitchComponent>(mWindow);
+-		bool baseEnabled = SystemConf::getInstance()->get("ee_ssh.enabled") == "1";
+-		sshd_enabled->setState(baseEnabled);
++		// ENABLE BLUETOOTH is deliberately absent: this rootfs ships no
++		// bluetoothd and no systemd, so upstream's systemctl calls could never
++		// do anything here.  The switch only wrote ee_bluetooth.enabled.
++
++
++		// SSH is served by Dropbear started from /etc/init.d/S82dropbear; this
++		// image has neither systemd nor an sshd unit, so upstream's
++		// `systemctl start|stop sshd` and the /storage/.cache/services marker were
++		// silent no-ops that left port 22 open while the switch read "OFF".
++		// /usr/bin/histb-ssh owns the decision (board policy in
++		// /etc/default/histb-ssh plus this key) and reports a real result.
++		auto sshd_enabled = std::make_shared<SwitchComponent>(mWindow);
++		bool sshBackendAvailable = Utils::FileSystem::exists("/usr/bin/histb-ssh");
++		// An absent key means the player never touched the switch, which the
++		// boot script treats as enabled to keep the documented login reachable.
++		bool baseSshEnabled = SystemConf::getInstance()->get("ee_ssh.enabled") != "0";
++		if (!sshBackendAvailable)
++			baseSshEnabled = false;
++		sshd_enabled->setState(baseSshEnabled);
+ 		s->addWithLabel(_("ENABLE SSH"), sshd_enabled);
+-		s->addSaveFunc([sshd_enabled] {
+-			if (sshd_enabled->changed()) {
+-			if (sshd_enabled->getState() == false) {
+-				runSystemCommand("systemctl stop sshd", "", nullptr); 
+-				runSystemCommand("rm /storage/.cache/services/sshd.conf", "", nullptr); 
+-			} else { 
+-				runSystemCommand("mkdir -p /storage/.cache/services/", "", nullptr);
+-				runSystemCommand("touch /storage/.cache/services/sshd.conf", "", nullptr);
+-				runSystemCommand("systemctl start sshd", "", nullptr);
+-			}
+-                bool sshenabled = sshd_enabled->getState();
+-                SystemConf::getInstance()->set("ee_ssh.enabled", sshenabled ? "1" : "0");
+-				SystemConf::getInstance()->saveSystemConf();
++		s->addSaveFunc([sshd_enabled, sshBackendAvailable, baseSshEnabled, window]
++		{
++			if (!sshd_enabled->changed())
++				return;
++
++			bool sshenabled = sshd_enabled->getState();
++			if (!sshBackendAvailable)
++			{
++				window->pushGui(new GuiMsgBox(window, _("SSH IS NOT AVAILABLE IN THIS IMAGE")));
++				sshd_enabled->setState(false);
++				return;
+ 			}
+-		});
+-			
+-		auto emuelec_boot_def = std::make_shared< OptionListComponent<std::string> >(mWindow, "START AT BOOT", false);
+-		std::vector<std::string> devices;
+-		devices.push_back("Emulationstation");
+-		devices.push_back("Retroarch");
+-		for (auto it = devices.cbegin(); it != devices.cend(); it++)
+-		emuelec_boot_def->add(*it, *it, SystemConf::getInstance()->get("ee_boot") == *it);
+-		s->addWithLabel(_("START AT BOOT"), emuelec_boot_def);
+-		s->addSaveFunc([emuelec_boot_def] {
+-			if (emuelec_boot_def->changed()) {
+-				std::string selectedBootMode = emuelec_boot_def->getSelected();
+-				SystemConf::getInstance()->set("ee_boot", selectedBootMode);
++
++			// Persist first: histb-ssh never writes emuelec.conf (GuiSettings
++			// saves SystemConf after this callback), and a reboot between the
++			// service call and that save must not contradict the switch.
++			SystemConf::getInstance()->set("ee_ssh.enabled", sshenabled ? "1" : "0");
++			SystemConf::getInstance()->saveSystemConf();
++
++			int rc = runSystemCommand(sshenabled ? "histb-ssh enable" : "histb-ssh disable", "", nullptr);
++			if (rc != 0)
++			{
++				// Put the switch back so the UI never claims a state the box is
++				// not in; dropbear keeps running, or keeps refusing, on its own.
++				SystemConf::getInstance()->set("ee_ssh.enabled", baseSshEnabled ? "1" : "0");
+ 				SystemConf::getInstance()->saveSystemConf();
++				sshd_enabled->setState(baseSshEnabled);
++				window->pushGui(new GuiMsgBox(window, _("SSH CONFIGURATION ERROR")));
+ 			}
+ 		});
+ 
++		// START AT BOOT is absent: this port boots EmulationStation from
++		// /etc/init.d/S95emuelec, which is driven by /storage/ee/enable-autostart,
++		// not by ee_boot.  Offering the choice would imply a RetroArch boot path
++		// that does not exist.
++
+        auto fps_enabled = std::make_shared<SwitchComponent>(mWindow);
+ 		bool fpsEnabled = SystemConf::getInstance()->get("global.showFPS") == "1";
+ 		fps_enabled->setState(fpsEnabled);
+ 		s->addWithLabel(_("SHOW RETROARCH FPS"), fps_enabled);
+ 		s->addSaveFunc([fps_enabled] {
+ 			bool fpsenabled = fps_enabled->getState();
+-                SystemConf::getInstance()->set("global.showFPS", fpsenabled ? "1" : "0");
+-				SystemConf::getInstance()->saveSystemConf();
+-			});       
++			// Only matters for the next launch: run-retroarch.sh reads this key
++			// when it regenerates its runtime config.
++			SystemConf::getInstance()->set("global.showFPS", fpsenabled ? "1" : "0");
++			SystemConf::getInstance()->saveSystemConf();
++		});       
++
++		// ENABLE RA BEZELS is absent on purpose.  UI SETTINGS already owns
++		// ENABLE RA BEZELS and the DECORATION picker that goes with it; this copy
++		// wrote "1"/"0" into global.bezel, but the only reader
++		// (SystemScreenSaver) expects a decoration-set name, so a switch here
++		// could never turn anything on and silently corrupted the other value.
++
++		// The following upstream entries are omitted because nothing in this port
++		// implements them, so they only wrote a key and reported success:
++		//   ENABLE RA SPLASH          - RetroArch runs without a content splash;
++		//                               the ES splash is HISTB_ES_SPLASH.
++		//   ALWAYS SHOW BOOT VIDEO    - no boot-video player exists here.
++		//   DEFAULT YOUTUBE SEARCH    - no YouTube system is configured.
++		//   AUTO CONFIG ADVANCEMAME   - no AdvanceMAME system is configured.
+ 
+-       auto bezels_enabled = std::make_shared<SwitchComponent>(mWindow);
+-		bool bezelsEnabled = SystemConf::getInstance()->get("global.bezel") == "1";
+-		bezels_enabled->setState(bezelsEnabled);
+-		s->addWithLabel(_("ENABLE RA BEZELS"), bezels_enabled);
+-		s->addSaveFunc([bezels_enabled] {
+-			bool bezelsenabled = bezels_enabled->getState();
+-                SystemConf::getInstance()->set("global.bezel", bezelsenabled ? "1" : "0");
+-				SystemConf::getInstance()->saveSystemConf();
+-			});	
+-       
+-       auto splash_enabled = std::make_shared<SwitchComponent>(mWindow);
+-		bool splashEnabled = SystemConf::getInstance()->get("ee_splash.enabled") == "1";
+-		splash_enabled->setState(splashEnabled);
+-		s->addWithLabel(_("ENABLE RA SPLASH"), splash_enabled);
+-		s->addSaveFunc([splash_enabled] {
+-                bool splashenabled = splash_enabled->getState();
+-                SystemConf::getInstance()->set("ee_splash.enabled", splashenabled ? "1" : "0");
+-				SystemConf::getInstance()->saveSystemConf();
+-			});
+-
+-	auto enable_bootvideo = std::make_shared<SwitchComponent>(mWindow);
+-	bool bootEnabled = SystemConf::getInstance()->get("ee_bootvideo.enabled") == "1";
+-	enable_bootvideo->setState(bootEnabled);
+-	s->addWithLabel(_("ALWAYS SHOW BOOT VIDEO"), enable_bootvideo);
+-	
+-	s->addSaveFunc([enable_bootvideo, window] {
+-		bool bootvideoenabled = enable_bootvideo->getState();
+-		SystemConf::getInstance()->set("ee_bootvideo.enabled", bootvideoenabled ? "1" : "0");
+-		SystemConf::getInstance()->saveSystemConf();
+-	});
+-
+-	createInputTextRow(s, _("DEFAULT YOUTUBE SEARCH WORD"), "youtube.searchword", false);
+-
+-	auto enable_advmamegp = std::make_shared<SwitchComponent>(mWindow);
+-	bool advgpEnabled = SystemConf::getInstance()->get("advmame_auto_gamepad") == "1";
+-	enable_advmamegp->setState(advgpEnabled);
+-	s->addWithLabel(_("AUTO CONFIG ADVANCEMAME GAMEPAD"), enable_advmamegp);
+-	
+-	s->addSaveFunc([enable_advmamegp, window] {
+-		bool advmamegpenabled = enable_advmamegp->getState();
+-		SystemConf::getInstance()->set("advmame_auto_gamepad", advmamegpenabled ? "1" : "0");
+-		SystemConf::getInstance()->saveSystemConf();
+-	});
+-	
+ 	if (UIModeController::getInstance()->isUIModeFull())
+ 	{
+ 	

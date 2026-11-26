@@ -200,6 +200,70 @@ if [ "${CORE}" = flycast_naomi ]; then
     esac
 fi
 RUNTIME_CONFIG=${HOME_ROOT}/retroarch-histb-runtime.cfg
+
+# --------------------------------------------------------------- frontend keys --
+# EMUELEC SETTINGS writes two keys that only RetroArch can honour.  Before this
+# was wired up the switches wrote emuelec.conf and nothing read it, so the UI
+# claimed a change the emulator never made.
+#
+#   ee_audio_device   "auto" or "CARD,DEVICE" mapped to RetroArch's audio_device,
+#                     which is an ALSA device name, not a card index pair.
+#   global.showFPS   1 adds fps_show = "true".
+#
+# The config file is owned by SystemConf and may be rewritten while a game
+# starts, so every read is tolerant: a missing or malformed value falls back to
+# the previous behaviour instead of breaking the launch.
+EMUELEC_CONF=${STORAGE_ROOT}/.config/emuelec/configs/emuelec.conf
+
+# conf_get prints one key from emuelec.conf, or nothing when it is absent.
+conf_get()
+{
+    [ -f "${EMUELEC_CONF}" ] || return 0
+    awk -F= -v wanted="$1" '
+        $0 !~ /^[#;]/ && $1 == wanted {
+            sub(/^[^=]*=/, "")
+            value=$0
+        }
+        END { if (value != "") print value }
+    ' "${EMUELEC_CONF}" 2>/dev/null || true
+}
+
+# The frontend offers card,device index pairs; RetroArch wants an ALSA PCM name.
+# "auto" keeps RetroArch's own default device so the existing handover logic
+# (which probes card0/pcm0p) still applies.
+AUDIO_DEVICE=
+audio_setting=$(conf_get ee_audio_device)
+case "${audio_setting}" in
+    ''|auto) ;;
+    *,*)
+        audio_card=${audio_setting%%,*}
+        audio_pcm=${audio_setting##*,}
+        # Both halves must be non-empty digits: "0,0" is valid, ",", "0," and
+        # "a,b" are hand-edited garbage.  The "?*" in the glob makes an empty
+        # field match, which a bare *[!0-9] check would let through.
+        case "${audio_card}" in
+            ''|*[!0-9]*) ;;
+            *)
+                case "${audio_pcm}" in
+                    ''|*[!0-9]*) ;;
+                    *) AUDIO_DEVICE="hw:${audio_card},${audio_pcm}" ;;
+                esac
+                ;;
+        esac
+        ;;
+esac
+# A pinned device only makes sense while the driver handed the card over; when
+# the handover failed this run uses the null driver, where any device name is
+# ignored but still misleading in the log.
+if [ "${AUDIO_DRIVER}" = null ]; then
+    AUDIO_DEVICE=
+fi
+
+SHOW_FPS=false
+if [ "$(conf_get global.showFPS)" = "1" ]; then
+    SHOW_FPS=true
+fi
+
 {
     printf 'joypad_autoconfig_dir = "%s/share/retroarch/autoconfig"\n' "${RUNTIME_ROOT}"
     printf 'libretro_directory = "%s/lib/libretro"\n' "${RUNTIME_ROOT}"
@@ -223,6 +287,8 @@ RUNTIME_CONFIG=${HOME_ROOT}/retroarch-histb-runtime.cfg
     printf 'content_image_history_path = "%s/playlists/content_image_history.lpl"\n' "${STORAGE_ROOT}"
     printf 'content_favorites_path = "%s/playlists/content_favorites.lpl"\n' "${STORAGE_ROOT}"
     printf 'audio_driver = "%s"\n' "${AUDIO_DRIVER}"
+    [ -z "${AUDIO_DEVICE}" ] || printf 'audio_device = "%s"\n' "${AUDIO_DEVICE}"
+    printf 'fps_show = "%s"\n' "${SHOW_FPS}"
 } >"${RUNTIME_CONFIG}.new"
 mv -f "${RUNTIME_CONFIG}.new" "${RUNTIME_CONFIG}"
 

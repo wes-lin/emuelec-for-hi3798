@@ -260,10 +260,27 @@ if [[ "${HISTB_TARGET}" = mv200 ]]; then
 fi
 for helper in histb-emuelec-stop histb-emuelec-supervisor \
   histb-manual-smoke histb-preflight histb-release-rollback histb-run-retroarch \
-  histb-storage-init histb-storage-guard histb-tf-storage histb-tf-core-select; do
+  histb-storage-init histb-storage-guard histb-tf-storage histb-tf-core-select \
+  histb-ssh; do
   dump_and_compare "/usr/bin/${helper}" \
     "${SCRIPT_DIR}/rootfs-overlay/usr/bin/${helper}"
 done
+# The ENABLE SSH switch runs `histb-ssh enable|disable`, and S82dropbear asks the
+# same backend whether boot-time start is allowed.  EmulationStation decides to
+# run it by probing /usr/bin/histb-ssh, so the path itself is part of the
+# contract: a missing binary silently turns the switch into a no-op again.
+grep -Fq 'histb-ssh' "${AUDIT_ROOT}/integration/etc/init.d/S82dropbear"
+grep -Fq 'sshd_enabled->setState' "${SCRIPT_DIR}/patches/EmulationStation-HiSTB.patch"
+grep -Fq 'histb-ssh enable' "${SCRIPT_DIR}/patches/EmulationStation-HiSTB.patch"
+grep -Fq 'ee_ssh.enabled' "${IMAGE_RUNTIME}/bin/run-emulationstation.sh"
+# EMUELEC SETTINGS: VIDEO MODE must go through the HiSTB procfs interface that
+# actually exists, and the two switches that were wired up must stay wired.
+grep -Fq 'setres' "${IMAGE_RUNTIME}/bin/emuelec-utils"
+grep -Fq 'Formt/DispMode' "${IMAGE_RUNTIME}/bin/emuelec-utils"
+grep -Fq 'ee_audio_device' "${IMAGE_RUNTIME}/bin/run-retroarch.sh"
+grep -Fq 'fps_show' "${IMAGE_RUNTIME}/bin/run-retroarch.sh"
+! grep -Fq '/sys/class/display/mode' "${IMAGE_RUNTIME}/bin/emuelec-utils" \
+  || grep -Fq 'elif [ -r /proc/msp/disp0 ]' "${IMAGE_RUNTIME}/bin/emuelec-utils"
 # Dropbear execs its SFTP subsystem helper from a compiled-in path; without it
 # every SFTP client (MobaXterm/WinSCP/FileZilla) fails on the device while SSH
 # login still works.  MV100 images are 32-bit and never stage the AArch64

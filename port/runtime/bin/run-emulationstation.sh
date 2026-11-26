@@ -50,9 +50,33 @@ if [ ! -f "${SYSTEM_CONF}" ]; then
         printf '%s\n' 'audio.bgmusic=0'
         printf '%s\n' 'kodi.enabled=0'
         printf '%s\n' 'wifi.enabled=0'
+        # Dropbear is started by S82dropbear and the login is documented, so the
+        # ENABLE SSH switch must read "on" to describe the box as it really is.
+        # Without this key SystemConf::get() returns "" and the switch showed
+        # "off" while port 22 was open.
+        printf '%s\n' 'ee_ssh.enabled=1'
         printf '%s\n' 'system.hostname=emuelec-device'
         printf '%s\n' 'global.retroachievements=0'
     } >"${SYSTEM_CONF_TMP}"
+    chmod 0644 "${SYSTEM_CONF_TMP}"
+    mv -f "${SYSTEM_CONF_TMP}" "${SYSTEM_CONF}"
+    trap - EXIT HUP INT TERM
+fi
+
+# Existing /storage volumes predate ee_ssh.enabled.  Add the missing key once
+# instead of forcing the player to toggle the switch twice; a value the player
+# already set (including an explicit 0) is never touched, so a board that was
+# told to stop SSH stays that way.  Append rather than rewrite the whole file:
+# SystemConf owns that file and may be writing to it while the frontend runs,
+# so only an atomic, additive edit is safe here.
+if [ -f "${SYSTEM_CONF}" ] && ! grep -q '^ee_ssh\.enabled=' "${SYSTEM_CONF}"; then
+    SYSTEM_CONF_TMP=${SYSTEM_CONF}.new.$$
+    trap 'rm -f -- "${SYSTEM_CONF_TMP}"' EXIT HUP INT TERM
+    cat "${SYSTEM_CONF}" >"${SYSTEM_CONF_TMP}"
+    # Guarantee a newline before appending, so the key is never glued to the
+    # previous line and the file stays parseable.
+    [ -z "$(tail -c 1 "${SYSTEM_CONF_TMP}" 2>/dev/null)" ] || printf '\n' >>"${SYSTEM_CONF_TMP}"
+    printf '%s\n' 'ee_ssh.enabled=1' >>"${SYSTEM_CONF_TMP}"
     chmod 0644 "${SYSTEM_CONF_TMP}"
     mv -f "${SYSTEM_CONF_TMP}" "${SYSTEM_CONF}"
     trap - EXIT HUP INT TERM

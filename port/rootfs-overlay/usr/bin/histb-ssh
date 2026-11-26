@@ -1,0 +1,207 @@
+#!/bin/sh
+#
+# histb-ssh - SSH control backend for EmulationStation's "ENABLE SSH" switch.
+#
+# Upstream EmuELEC drives that switch with `systemctl start|stop sshd` and a
+# /storage/.cache/services/sshd.conf marker.  Neither exists here: this image
+# boots with busybox init and runs Dropbear directly from
+# /etc/init.d/S82dropbear, so the upstream calls were silent no-ops.  The switch
+# therefore only wrote ee_ssh.enabled=1/0 into emuelec.conf while Dropbear kept
+# listening on :22 - the UI said "disabled" and the port stayed open.
+#
+# This backend is the single owner of that decision:
+#
+#   histb-ssh enable    start Dropbear now (writes nothing; the caller persists)
+#   histb-ssh disable   stop Dropbear now
+#   histb-ssh status    print "enabled|disabled <state> <port>" for the UI
+#   histb-ssh boot      called by S82dropbear: honour emuelec.conf at boot
+#
+# EmulationStation (see port/patches/EmulationStation-HiSTB.patch) runs
+# `histb-ssh enable|disable` and persists ee_ssh.enabled through SystemConf, the
+# same split batocera-wifi uses for wifi.enabled.  Only the direction
+# "config -> hardware" belongs here; this script never rewrites emuelec.conf.
+#
+# Two independent gates must both allow SSH:
+#   ee_ssh.enabled=1     the player's choice in the frontend (default on, but
+#                        only after the player toggles it; see cmd_boot)
+#   HISTB_ENABLE_SSH=1   the board/build policy in /etc/default/histb-ssh
+# A distro image that ships HISTB_ENABLE_SSH=0 can never be re-enabled from the
+# frontend, which is the point of keeping the two separate.
+set -u
+
+STORAGE_ROOT=${HISTB_STORAGE_ROOT:-/storage}
+CONFIG_FILE="${STORAGE_ROOT}/.config/emuelec/configs/emuelec.conf"
+DEFAULTS=/etc/default/histb-ssh
+DROPBEAR_CTL=/etc/init.d/S82dropbear
+PID_FILE=/var/run/dropbear.pid
+PROC_TCP=/proc/net/tcp
+LOG_FILE=/tmp/histb-ssh.log
+
+# config_get reads one key from emuelec.conf exactly like emuelec-utils does, so
+# values written by SystemConf round-trip unchanged.  An absent key prints
+# nothing: the caller decides what "unset" means.
+config_get()
+{
+    key=$1
+    [ -f "${CONFIG_FILE}" ] || return 0
+    awk -F= -v wanted="${key}" '
+        $0 !~ /^[#;]/ && $1 == wanted {
+            sub(/^[^=]*=/, "")
+            value=$0
+        }
+        END { if (value != "") print value }
+    ' "${CONFIG_FILE}"
+}
+
+log_message()
+{
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo -)" "$*" \
+        >>"${LOG_FILE}" 2>/dev/null || true
+}
+
+fail()
+{
+    printf 'histb-ssh: %s\n' "$*" >&2
+    log_message "error: $*"
+    exit 1
+}
+
+# Board policy wins over the frontend.  Default on so a plain build keeps the
+# documented development login.
+board_allows_ssh()
+{
+    board_setting=1
+    if [ -r "${DEFAULTS}" ]; then
+        # shellcheck disable=SC1090
+        . "${DEFAULTS}"
+        board_setting=${HISTB_ENABLE_SSH:-1}
+    fi
+    [ "${board_setting}" = "1" ]
+}
+
+require_control()
+{
+    [ -x "${DROPBEAR_CTL}" ] || fail "the Dropbear init script is missing: ${DROPBEAR_CTL}"
+}
+
+dropbear_pid()
+{
+    [ -s "${PID_FILE}" ] || return 1
+    cat "${PID_FILE}" 2>/dev/null
+}
+
+dropbear_running()
+{
+    pid=$(dropbear_pid) || return 1
+    [ -n "${pid}" ] || return 1
+    kill -0 "${pid}" 2>/dev/null
+}
+
+# A pid file can outlive a killed process across an upgrade, so the port is
+# probed as well before the UI is told SSH is up.
+ssh_listening()
+{
+    port=${1:-22}
+    [ -r "${PROC_TCP}" ] || return 1
+    # 00000000:0016 is the wildcard listener for port 22 (0x16) in /proc/net/tcp.
+    hexport=$(printf '%04X' "${port}")
+    awk -v wanted="${hexport}" '
+        NR > 1 && $4 == "0A" { split($2, parts, ":"); if (parts[2] == wanted) found = 1 }
+        END { exit found ? 0 : 1 }
+    ' "${PROC_TCP}"
+}
+
+cmd_status()
+{
+    configured=$(config_get ee_ssh.enabled)
+    [ -n "${configured}" ] || configured=1
+    if ! board_allows_ssh; then
+        # The frontend must not offer a switch that cannot take effect.
+        printf 'policy=blocked\nconfigured=%s\nstate=disabled\nport=22\n' "${configured}"
+        return 1
+    fi
+    if dropbear_running && ssh_listening 22; then
+        printf 'policy=allowed\nconfigured=%s\nstate=enabled\nport=22\n' "${configured}"
+        return 0
+    fi
+    printf 'policy=allowed\nconfigured=%s\nstate=disabled\nport=22\n' "${configured}"
+    return 1
+}
+
+cmd_enable()
+{
+    require_control
+    if ! board_allows_ssh; then
+        log_message "refused: HISTB_ENABLE_SSH=0 in ${DEFAULTS}"
+        fail "SSH is disabled by the board configuration (${DEFAULTS})"
+    fi
+    # The frontend persists ee_ssh.enabled=1 before calling, but do not depend on
+    # it: SystemConf rewrites that file and the call can race with the save.  The
+    # board policy above is the only gate that must hold here, and the init
+    # script is told not to re-read the key for this one start.
+    HISTB_SSH_FORCE_START=1 "${DROPBEAR_CTL}" start || fail "Dropbear could not be started"
+    log_message "dropbear start requested"
+    # S82dropbear already logs its own failures and exits 0 to keep the boot
+    # chain alive, so verify the outcome instead of trusting the exit status.
+    attempt=0
+    while [ "${attempt}" -lt 10 ]; do
+        if dropbear_running && ssh_listening 22; then
+            log_message "ssh enabled on port 22"
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    fail "Dropbear did not start listening on port 22"
+}
+
+cmd_disable()
+{
+    require_control
+    "${DROPBEAR_CTL}" stop || fail "Dropbear could not be stopped"
+    attempt=0
+    while [ "${attempt}" -lt 10 ]; do
+        if ! dropbear_running; then
+            log_message "ssh disabled"
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    fail "Dropbear is still running after stop"
+}
+
+# Called by S82dropbear at boot.  Exit 0 means "start Dropbear", 1 means "do
+# not".  An absent ee_ssh.enabled means the player has never touched the
+# switch, so the board policy alone decides - this keeps a fresh install
+# reachable over SSH exactly as it was before the switch was wired up.
+cmd_boot()
+{
+    if ! board_allows_ssh; then
+        log_message "ssh not started: disabled by board configuration"
+        return 1
+    fi
+    configured=$(config_get ee_ssh.enabled)
+    if [ "${configured}" = "0" ]; then
+        log_message "ssh not started: disabled in ${CONFIG_FILE}"
+        return 1
+    fi
+    return 0
+}
+
+case "${1:-}" in
+    status)  cmd_status ;;
+    enable)  cmd_enable ;;
+    disable) cmd_disable ;;
+    # boot is the query S82dropbear consults; it prints nothing and returns 0
+    # when Dropbear may run.
+    boot)    cmd_boot ;;
+    '')
+        echo 'usage: histb-ssh {status|enable|disable|boot}' >&2
+        exit 2
+        ;;
+    *)
+        echo "histb-ssh: unsupported command: $1" >&2
+        exit 2
+        ;;
+esac

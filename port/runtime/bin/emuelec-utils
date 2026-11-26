@@ -102,9 +102,69 @@ case "${1:-}" in
         fi
         ;;
     resolutions)
+        # Amlogic exposes the active mode as plain text in
+        # /sys/class/display/mode.  The HiSTB video output driver has no such
+        # node: it reports the running format through its procfs debug file,
+        # which prints a table whose second line is
+        #     Formt/DispMode      :1080P60/PROGRESSIVE
+        # ("cat AbsolutePath" appears in that file's help text but is not a
+        # implemented command, so it cannot be used to read the mode back).
+        # Print the driver's own spelling so the frontend can match it against
+        # the list it offers, and print nothing when no display backend exists.
+        mode=
         if [ -r /sys/class/display/mode ]; then
             mode=$(sed -n '1p' /sys/class/display/mode 2>/dev/null || true)
-            [ -z "${mode}" ] || printf '%s,' "${mode}"
+        elif [ -r /proc/msp/disp0 ]; then
+            disp_state=$(cat /proc/msp/disp0 2>/dev/null || true)
+            mode=$(printf '%s\n' "${disp_state}" |
+                sed -n 's/^Formt\/DispMode[[:space:]]*:\([^/]*\)\/.*/\1/p' |
+                sed -n '1p')
+        fi
+        case "${mode}" in
+            ''|*[!A-Za-z0-9_.*]*) ;;
+            *) printf '%s,' "${mode}" ;;
+        esac
+        ;;
+    setres)
+        # setres <mode> applies a display format and reports whether the driver
+        # accepted it.  The frontend previously wrote /sys/class/display/mode
+        # and ignored the result, so a rejected mode still looked like success.
+        #
+        # The HiSTB driver exposes no return value: it writes its help text back
+        # to the caller on a rejected command, and prints nothing on success.
+        # Read the format back afterwards so the answer describes the panel, not
+        # just the write.
+        target=${2:-}
+        case "${target}" in
+            ''|*[!A-Za-z0-9_.*]*) echo 'unsupported display mode' >&2; exit 2 ;;
+        esac
+        if [ -w /sys/class/display/mode ]; then
+            printf '%s\n' "${target}" > /sys/class/display/mode 2>/dev/null || {
+                echo 'the display driver rejected the mode' >&2
+                exit 1
+            }
+        elif [ -w /proc/msp/disp0 ]; then
+            response=$(printf 'fmt %s\n' "${target}" > /proc/msp/disp0 2>/dev/null || true)
+            case "${response}" in
+                *'echo help'*|*'not support'*)
+                    echo 'the display driver rejected the mode' >&2
+                    exit 1
+                    ;;
+            esac
+            # The driver spells formats back in its own case ("1080P60"), so the
+            # read-back is compared without regard to case.
+            disp_state=$(cat /proc/msp/disp0 2>/dev/null || true)
+            applied=$(printf '%s\n' "${disp_state}" |
+                sed -n 's/^Formt\/DispMode[[:space:]]*:\([^/]*\)\/.*/\1/p' |
+                sed -n '1p' | tr '[:lower:]' '[:upper:]')
+            wanted=$(printf '%s' "${target}" | tr '[:lower:]' '[:upper:]')
+            if [ -n "${applied}" ] && [ "${applied}" != "${wanted}" ]; then
+                echo "the display driver kept ${applied}" >&2
+                exit 1
+            fi
+        else
+            echo 'no display mode interface is available' >&2
+            exit 1
         fi
         ;;
     current_timezone)

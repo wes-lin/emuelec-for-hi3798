@@ -438,6 +438,18 @@ export HISTB_ROOT_PASSWORD_HASH='!'
 `HISTB_ENABLE_NETWORK=0`，或在 `/etc/default/histb-ssh` 中设置
 `HISTB_ENABLE_SSH=0`。这两个是运行时配置，编译前 `export` 不起作用。
 
+前端的 **EMUELEC SETTINGS → ENABLE SSH** 开关也会真正启停 Dropbear：它调用
+`/usr/bin/histb-ssh enable|disable`，并把选择写入 `emuelec.conf` 的
+`ee_ssh.enabled`，开机时由 `/etc/init.d/S82dropbear` 通过同一后端读取。板级
+`HISTB_ENABLE_SSH=0` 优先级更高，此时开关被强制显示为关，且无法从前端打开。
+开关状态反映真实端口状态；`histb-ssh status` 可手工查看。
+
+`EMUELEC SETTINGS` 里只有确实实现的条目才会出现：`VIDEO MODE`（走 HiSTB 的
+`/proc/msp/disp0`，改完会回读校验）、`AUDIO DEVICE`、`SHOW RETROARCH FPS` 和
+`ENABLE SSH`。上游那些只写配置、没有后台实现的开关（启动视频、YouTube、
+AdvanceMAME、RA SPLASH、蓝牙等）已移除，不会出现「改了没反应」的项。
+细节见 [docs/BUILD.md 9.2.2](docs/BUILD.md#922-emuelec-settings-其余条目)。
+
 #### WiFi（仅 MV200 / 6.12）
 
 MV200 的 6.12 镜像内置 USB WiFi 支持，使用的是一颗 RTL8188FU

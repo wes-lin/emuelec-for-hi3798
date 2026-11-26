@@ -293,6 +293,7 @@ for required in \
   rootfs-overlay/usr/bin/histb-storage-guard \
   rootfs-overlay/usr/bin/histb-tf-storage \
   rootfs-overlay/usr/bin/histb-tf-core-select \
+  rootfs-overlay/usr/bin/histb-ssh \
   rootfs-overlay/usr/bin/batocera-wifi \
   rootfs-overlay/usr/bin/batocera-config \
   rootfs-overlay/emuelec/scripts/emuelec-utils \

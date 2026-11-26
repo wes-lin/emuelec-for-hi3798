@@ -804,6 +804,90 @@ HISTB_JOBS=4 ./build-flash-image.sh
 不要为此修改源码里 `port/rootfs-overlay/etc/default/` 下的默认值：编译过程中的
 测试会检查公开版默认值，改了会导致编译失败。
 
+### 9.2.1 SSH 开关（EMUELEC SETTINGS → ENABLE SSH）
+
+上游 EmuELEC 用 `systemctl start|stop sshd` 加 `/storage/.cache/services/sshd.conf`
+标记实现这个开关，但本镜像用 busybox init、没有 systemd 也没有 `sshd` unit，
+所以那两条命令是静默失效的：开关只写了 `ee_ssh.enabled`，Dropbear 仍在 :22
+监听。表现就是**界面显示关、端口实际开着**。
+
+现在这条链路由四部分组成，缺一项前端就会说谎：
+
+| 组成 | 由谁提供 | 校验位置 |
+| --- | --- | --- |
+| 开关调用后端并回读真实结果 | `port/patches/EmulationStation-HiSTB.patch` 的 `GuiMenu.cpp` hunk | `tests/test-fullflash-config.sh` 断言补丁里没有 `systemctl … sshd` |
+| 后端启停 Dropbear | `port/rootfs-overlay/usr/bin/histb-ssh` | `tests/test-ssh-backend.sh`（桩环境契约测试） |
+| 开机按 `ee_ssh.enabled` 决定是否启动 | `S82dropbear` 调用 `histb-ssh boot` | 同上 |
+| 缺键迁移与首次种子 | `runtime/bin/run-emulationstation.sh` | `checks/check-rootfs-image.sh` 在镜像里 `grep ee_ssh.enabled` |
+
+两级门槛同时满足才启动 SSH：前端选择（`ee_ssh.enabled`，缺省按开启处理）和
+板级策略（`/etc/default/histb-ssh` 的 `HISTB_ENABLE_SSH`）。板级为 0 时开关
+被强制显示为关且前端无法重新打开。`histb-ssh` **从不写 `emuelec.conf`**
+（那是 `SystemConf` 的文件，`GuiSettings::save()` 会在保存回调之后重写它），
+前端先落盘再调用后端，失败时回滚键值并把开关拨回去并提示
+`SSH CONFIGURATION ERROR`。
+
+板上排查：
+
+```bash
+histb-ssh status        # policy / configured / state / port
+cat /tmp/histb-ssh.log  # 每次启停与拒绝原因
+tail -n 20 /etc/init.d/S82dropbear   # 只在调试时直接跑
+```
+
+### 9.2.2 EMUELEC SETTINGS 其余条目
+
+上游这一页有十几个条目，它们的真实执行者分散在 EmuELEC 自己的 shell 脚本
+（`/emuelec/scripts/*`、`emuelec-utils` 的 `audio`/`video`/`setemu` 子命令）里。
+本 port 只移植了 EmulationStation 二进制和一份精简的 `emuelec-utils`，所以整页
+默认是「界面有、后台空」。按实际能力分三类处理：
+
+| 条目 | 键 | 状态 |
+| --- | --- | --- |
+| VIDEO MODE | `ee_videomode` | **已重做**，走 HiSTB 真实接口 |
+| AUDIO DEVICE | `ee_audio_device` | **已接通** `run-retroarch.sh` |
+| SHOW RETROARCH FPS | `global.showFPS` | **已接通** `run-retroarch.sh` |
+| ENABLE SSH | `ee_ssh.enabled` | 见 9.2.1 |
+| START AT BOOT / ALWAYS SHOW BOOT VIDEO / DEFAULT YOUTUBE SEARCH WORD / AUTO CONFIG ADVANCEMAME GAMEPAD / ENABLE RA SPLASH / ENABLE BLUETOOTH | — | **已移除** |
+| ENABLE RA BEZELS（本页的那份） | `global.bezel` | **已移除**，见下 |
+
+**VIDEO MODE 为什么必须重做**：上游列的是 Amlogic 模式名（`1080p60hz`、`480cvbs`），
+并用 `echo … > /sys/class/display/mode` 应用。这个节点在 HiSTB 驱动树里**不存在**
+（`grep -rn class_create` 在 `msp/drv/{vo,hifb}` 下无匹配），HiSTB 走的是
+`/proc/msp/disp0` 的 `echo fmt <mode>`，模式名是 `HI_DRV_DISP_FMT` 那一套
+（`1080p60`、`720p50`、`pal`…）。原来的写法只是改了一个配置值，屏幕不动。
+
+现在 `emuelec-utils` 新增 `setres`：
+
+- 探测 `/sys/class/display/mode`（Amlogic）与 `/proc/msp/disp0`（HiSTB），写哪个由驱动决定；
+- 写完后**回读** `/proc/msp/disp0` 的 `Formt/DispMode` 行，驱动保留旧模式（面板不支持）
+  时返回非 0，而不是谎报成功；
+- 拒绝把含空白的模式名交给驱动（那是 root 权限的 procfs 命令字）；
+- `resolutions` 也改为走同一接口，并把驱动的大写拼写（`1080P60`）原样输出，
+  前端做大小写无关比较。
+
+**AUDIO DEVICE**：`run-retroarch.sh` 每次启动重新生成运行时配置，现在会读
+`ee_audio_device` 并映射成 RetroArch 的 `audio_device`（`0,0` → `hw:0,0`）。
+`auto` 不写该键，保留 RetroArch 默认；音频交接失败、本次以 null 驱动运行时也
+不写，避免日志里出现无意义的设备名。非数字字段一律忽略。
+
+**SHOW RETROARCH FPS**：同处生成 `fps_show = "true"|"false"`，缺省 `false`，
+所以旧镜像的行为不变。
+
+**ENABLE RA BEZELS 为什么删本页那份**：`UI SETTINGS` 里已有同名条目和一个
+`DECORATION` 选择器，两者写同一个 `global.bezel`。本页这份写的是 `"1"`/`"0"`，
+而唯一的读者（`SystemScreenSaver.cpp`）期望的是装饰套名，永远匹配不上，
+还会把 `UI SETTINGS` 选好的值覆盖掉。
+
+**移除的条目**都只写了键、没有任何消费者：`START AT BOOT` 与开机实际依赖的
+`/storage/ee/enable-autostart` 无关；`ENABLE BLUETOOTH` 在这套 rootfs 里连
+`bluetoothd` 都没有；其余三个（启动视频、YouTube、AdvanceMAME）对应的系统或
+播放器本 port 都没有。全部由 `tests/test-fullflash-config.sh` 反向断言锁住，
+不能悄悄加回来。
+
+新增测试：`tests/test-display-mode.sh`（驱动桩，覆盖接受/拒绝/回读失败/非法参数）、
+`tests/test-retroarch-settings.sh`（提取启动器的生成块，覆盖取值矩阵与注入）。
+
 ### 9.3 修改代码
 
 - **只改 `port/` 目录。** 每次准备源码时，`port/` 会以覆盖方式同步到

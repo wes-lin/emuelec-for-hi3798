@@ -239,6 +239,88 @@ grep -Fq 'Dropbear did not remain running' \
   "${OVERLAY}/etc/init.d/S82dropbear"
 grep -Fq 'kill -0 "$(cat "${PID_FILE}")"' \
   "${OVERLAY}/etc/init.d/S82dropbear"
+# The ENABLE SSH switch used to run `systemctl start|stop sshd`, which does not
+# exist in this busybox-init image: the switch only wrote ee_ssh.enabled while
+# Dropbear kept listening.  Pin the replacement wiring so it cannot regress.
+grep -Fq 'SSH_BACKEND=/usr/bin/histb-ssh' \
+  "${OVERLAY}/etc/init.d/S82dropbear"
+grep -Fq 'boot_allows_ssh' "${OVERLAY}/etc/init.d/S82dropbear"
+grep -Fq 'ee_ssh.enabled' "${OVERLAY}/usr/bin/histb-ssh"
+for command in 'status)' 'enable)' 'disable)' 'boot)'; do
+  grep -Fq "${command}" "${OVERLAY}/usr/bin/histb-ssh" || {
+    echo "histb-ssh is missing the ${command%\)} subcommand" >&2
+    exit 1
+  }
+done
+grep -Fq 'HISTB_ENABLE_SSH' "${OVERLAY}/usr/bin/histb-ssh"
+grep -Fq 'histb-ssh' "${HISTB_DIR}/prepare-sdk-integration.sh"
+grep -Fq 'histb-ssh' "${HISTB_DIR}/checks/check-rootfs-image.sh"
+# The frontend must call the backend and persist the key SystemConf owns.
+grep -Fq 'histb-ssh enable' \
+  "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+grep -Fq 'histb-ssh disable' \
+  "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+grep -Fq 'ee_ssh.enabled' "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+! grep -Fq 'systemctl start sshd' \
+  "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+! grep -Fq 'systemctl stop sshd' \
+  "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+# Fresh installs seed the key and older /storage volumes get it appended.
+grep -Fq "printf '%s\n' 'ee_ssh.enabled=1'" \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+grep -Fq "grep -q '^ee_ssh\.enabled='" \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+# EMUELEC SETTINGS must only offer entries this port actually implements, and
+# the ones it does offer must be wired to a real backend.
+#   - VIDEO MODE drives the HiSTB /proc/msp/disp0 interface, not the Amlogic
+#     /sys/class/display/mode node (which does not exist here).
+#   - AUDIO DEVICE and SHOW RETROARCH FPS are honoured by run-retroarch.sh.
+#   - The entries with no implementation are removed rather than left to write
+#     a key nobody reads.
+grep -Fq 'setres' "${HISTB_DIR}/runtime/bin/emuelec-utils"
+grep -Fq 'Formt/DispMode' "${HISTB_DIR}/runtime/bin/emuelec-utils"
+grep -Fq 'ee_audio_device' "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
+grep -Fq 'global.showFPS' "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
+grep -Fq 'audio_device' "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
+grep -Fq 'fps_show' "${HISTB_DIR}/runtime/bin/run-retroarch.sh"
+grep -Fq 'setres' "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+! grep -Fq '/sys/class/display/mode' \
+  "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+! grep -Fq '1080p60hz' "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+# Removed entries: they wrote a key with no consumer.
+removed_entries=(
+  'START AT BOOT'
+  'ALWAYS SHOW BOOT VIDEO'
+  'DEFAULT YOUTUBE SEARCH WORD'
+  'AUTO CONFIG ADVANCEMAME GAMEPAD'
+  'ENABLE RA SPLASH'
+  'ENABLE BLUETOOTH'
+)
+# Only added lines matter: the patch removes these rows, so they still appear as
+# "-" context.  An entry is "offered" when the patched source would call
+# addWithLabel/addSaveFunc with its label on a line the patch adds.
+for removed in "${removed_entries[@]}"; do
+  if grep -E '^\+.*_\("'"${removed}"'"\)' \
+      "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch" | grep -q .; then
+    echo "EmulationStation patch still offers unimplemented entry: ${removed}" >&2
+    exit 1
+  fi
+done
+# ENABLE RA BEZELS lives under UI SETTINGS only; the EmuELEC page copy wrote
+# "1"/"0" into a key whose reader expects a decoration-set name.
+! grep -Fq 'ENABLE RA BEZELS' "${HISTB_DIR}/patches/EmulationStation-HiSTB.patch"
+# scripts under test
+for script in test-display-mode.sh test-retroarch-settings.sh test-ssh-backend.sh; do
+  [[ -x "${HISTB_DIR}/tests/${script}" ]] || {
+    echo "missing test: ${script}" >&2
+    exit 1
+  }
+  grep -Fq "\${SCRIPT_DIR}/tests/${script}" "${HISTB_DIR}/build-all.sh" || {
+    echo "build-all.sh does not run ${script}" >&2
+    exit 1
+  }
+done
+
 grep -Fq 'DROPBEAR_VERSION=2026.94' "${HISTB_DIR}/components/build-dropbear.sh"
 grep -Fq 'e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81' \
   "${HISTB_DIR}/components/build-dropbear.sh"
