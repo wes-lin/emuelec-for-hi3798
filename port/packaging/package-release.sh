@@ -12,6 +12,7 @@ source "${SCRIPT_DIR}/env.sh" >/dev/null
 "${SCRIPT_DIR}/stage-runtime.sh"
 "${SCRIPT_DIR}/checks/check-runtime-deps.sh"
 "${SCRIPT_DIR}/checks/check-ppsspp.sh"
+"${SCRIPT_DIR}/checks/check-lightspark.sh"
 
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec"
 PACKAGE_ROOT="${HISTB_WORK_ROOT}/artifacts/releases"
@@ -119,6 +120,8 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   install -m 0755 "${OVERLAY}/bin/PPSSPPSDL" "${OVERLAY}/bin/histb-fb-alpha" \
     "${OVERLAY}/bin/run-ppsspp.sh" "${RELEASE_STAGE}/bin/"
   cp -a "${OVERLAY}/share/ppsspp" "${RELEASE_STAGE}/share/"
+  install -m 0755 "${OVERLAY}/bin/lightspark" \
+    "${OVERLAY}/bin/run-lightspark.sh" "${RELEASE_STAGE}/bin/"
 fi
 for core in "${CORE_NAMES[@]}"; do
   install -m 0755 "${OVERLAY}/lib/libretro/${core}_libretro.so" \
@@ -140,6 +143,10 @@ library_patterns=(
 )
 if [[ "${HISTB_ALSA_BUILD_NEEDED}" = 1 ]]; then
   library_patterns+=('libasound.so*')
+fi
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  # Lightspark ships its own player library and the native-extension bridge.
+  library_patterns+=('liblightspark.so*' 'libCore.so')
 fi
 for pattern in "${library_patterns[@]}"; do
   matches=("${OVERLAY}/lib/"${pattern})

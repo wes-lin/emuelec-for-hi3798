@@ -39,3 +39,5 @@ ppsspp-ext-native-tools-prebuilt-cbea79dc8fef.tar.gz|b0731b0a1ea0253d5639f5a0fcb
 ppsspp-ext-rapidjson-73063f500261.tar.gz|896eb817fb2bc62a0a84ca65fac3e3c385b410e6dbf70d69c411e25776663e39|https://codeload.github.com/Tencent/rapidjson/tar.gz/73063f5002612c6bf64fe24f851cd5cc0d83eef9
 ppsspp-ext-zstd-a488ba114ec1.tar.gz|6726f0cad6f4fe6ba7a1c5942b253f45bd3f6671e7d706b4c9cf9d45b654d869|https://codeload.github.com/facebook/zstd/tar.gz/a488ba114ec17ea1054b9057c26a046fc122b3b6
 ppsspp-ffmpeg-3ad7ddb9.tar.gz|ab471002a909b0b984f90858d541079e11363195cd51c2801aedc38a48caa934|https://codeload.github.com/hrydgard/ppsspp-ffmpeg/tar.gz/3ad7ddb9eb2af898dce8c4b5e9a28b77b3f7ddd7
+lightspark-597425a2b8cd.tar.gz|2d5ff1a4a6ce01a39fdbe729c2455bddf8035656b8714c3e72888e888afd5853|https://codeload.github.com/lightspark/lightspark/tar.gz/597425a2b8cd79cdeebed0a5f5a4d49cfdee12e6
+xz-5.2.3.tar.bz2|fd9ca16de1052aac899ad3495ad20dfa906c27b4a5070102a2ec35ca3a4740c1|https://tukaani.org/xz/xz-5.2.3.tar.bz2

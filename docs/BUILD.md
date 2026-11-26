@@ -969,6 +969,12 @@ Mesa、DRM/KMS 或 X11：
   `RUNTIME_RECIPE_SHA256` 与 `packaging/package-release.sh` 的 `RECIPE_SHA256` 必须使用同一算法
   （`cd ${HISTB_EMUELEC_TOOL_ROOT}` 后对 `find .` 做相对路径哈希，排除 `.git` 与
   `__pycache__`）。若手工改过其中一处，先删除 `port/images/__pycache__` 再重跑；
+- `Lightspark` 相关：`cannot find -lEGL` / `curl/curl.h: No such file` 说明
+  `build-lightspark.sh` 的 pkg-config 目录或链接参数被绕过；该脚本用
+  `PKG_CONFIG_LIBDIR` 只暴露它自己写的 `egl`/`glesv2`/`sdl2`/`libcurl` 描述。
+  `INSTALL TARGETS given target "RUNTIME_DEPENDENCY_SET"` 表示
+  `Lightspark-CMake320-Install.patch` 没应用（固定 CMake 是 3.20.6）。详见
+  [FLASH.md](FLASH.md)。
 - `missing pinned RetroArch checkout` 或 `missing pinned RetroArch joypad profiles`：
   缓存仓库缺少固定 commit，需要先
   `git -C cache/sources/retroarch.git fetch --depth 1 origin <commit>` 和
@@ -1135,6 +1141,18 @@ HISTB_JOBS=4 ./emuelec/tools/histb/components/build-libretro-cores.sh
 ```
 
 这只更新 `artifacts/tf-card/`，不会更新 rootfs 分区镜像。
+
+**只重编 MV200 的 Flash 播放器**（前提：SDL2 与 EmulationStation 依赖前缀已存在）：
+
+```bash
+HISTB_TARGET=mv200 HISTB_KERNEL_SERIES=6.12 \
+  ./emuelec/tools/histb/components/build-lightspark.sh
+./emuelec/tools/histb/stage-runtime.sh
+```
+
+`build-lightspark.sh` 自带 liblzma 构建、pkg-config 描述生成、Lightspark 编译和
+ABI 门禁；只有改过 SDL2 或 curl 时才需要重跑对应组件。Flash 的架构约束、
+Ruffle 为何不可用、输入限制与验证方式见 [FLASH.md](FLASH.md)。
 
 **只重新生成 MV200 USB 启动盘**（前提：`hi_kernel.bin` 与 `rootfs_512M.ext4`
 已存在；保持与完整编译相同的 `HISTB_WORK_ROOT` / `HISTB_SDK_ROOT` 环境变量）：

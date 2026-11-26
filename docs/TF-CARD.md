@@ -172,3 +172,7 @@ mount | grep /media/emuelec-tf
 MV200 的 PSP 游戏可放入 `EmuELEC/roms/psp`，支持 ISO/CSO/PBP/ELF。
 使用镜像内置的独立 PPSSPP，不从 `cores/` 读取 libretro PSP 核心。
 配置、存档和退出方法见 [PSP.md](PSP.md)。
+
+MV200 的 Flash 游戏可放入 `EmuELEC/roms/flash`，扩展名 `.swf`，
+由镜像内置的 Lightspark 播放器运行（同样不经过 libretro）。
+说明、输入限制和存档位置见 [FLASH.md](FLASH.md)。

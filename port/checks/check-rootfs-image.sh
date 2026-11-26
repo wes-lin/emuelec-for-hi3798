@@ -74,6 +74,7 @@ python3 "${SCRIPT_DIR}/checks/check-ext4-resize.py" "${RAW_IMAGE}"
 debugfs -R "rdump /opt/emuelec ${IMAGE_DUMP_ROOT}" "${RAW_IMAGE}" >/dev/null 2>&1
 IMAGE_RUNTIME="${IMAGE_DUMP_ROOT}/emuelec"
 "${SCRIPT_DIR}/checks/check-ppsspp.sh" "${IMAGE_RUNTIME}"
+"${SCRIPT_DIR}/checks/check-lightspark.sh" "${IMAGE_RUNTIME}"
 [[ -x "${IMAGE_RUNTIME}/bin/emulationstation" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/retroarch" ]]
 [[ -f "${IMAGE_RUNTIME}/BUILD-INFO" ]]

@@ -333,7 +333,7 @@ grep -Fq 'HISTB_THEME_SOURCE_SHA256="a649ca0fe13529e911a7dc5d53c495811cdcb9fb036
   "${PROFILE}"
 grep -Fq 'HISTB_THEME_ARCHIVE_NAME="Alekfull-NX-${HISTB_THEME_COMMIT}.tar.gz"' \
   "${PROFILE}"
-grep -Fq 'HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx psp arcade fbneo mame pgm ports dreamcast naomi atomiswave"' \
+grep -Fq 'HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx psp flash arcade fbneo mame pgm ports dreamcast naomi atomiswave"' \
   "${PROFILE}"
 grep -Fq 'HISTB_THEME_NAME:-Alekfull-NX' "${PROFILE}"
 grep -Fq 'themes/${HISTB_THEME_NAME}"' "${HISTB_DIR}/stage-runtime.sh"

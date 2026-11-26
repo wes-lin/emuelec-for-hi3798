@@ -26,6 +26,7 @@ mkdir -p "${STORAGE_ROOT}/ee/releases" "${STORAGE_ROOT}/ee/logs" \
     "${STORAGE_ROOT}/roms/megadrive" "${STORAGE_ROOT}/roms/pce" \
     "${STORAGE_ROOT}/roms/psp" \
     "${STORAGE_ROOT}/roms/psx" "${STORAGE_ROOT}/roms/dreamcast" \
+    "${STORAGE_ROOT}/roms/flash" \
     "${STORAGE_ROOT}/roms/arcade" \
     "${STORAGE_ROOT}/roms/fbneo" "${STORAGE_ROOT}/roms/mame" \
     "${STORAGE_ROOT}/roms/pgm" "${STORAGE_ROOT}/roms/pgm2" \

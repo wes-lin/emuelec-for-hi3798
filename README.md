@@ -119,6 +119,7 @@ EmuELEC/
 │   ├── mame/
 │   ├── pgm/
 │   ├── pgm2/
+│   ├── flash/
 │   ├── nesh/
 │   └── famicom/
 ├── bios/
@@ -216,6 +217,11 @@ ext4 后运行 `./easy-build.sh`；引导脚本会根据 `WORKSPACE.lock` 自动
 检查源码身份和更新。
 
 MV200 另集成独立 PPSSPP v1.13.2，支持内部与 TF 卡 PSP 游戏。配置、存档及构建说明见 [docs/PSP.md](docs/PSP.md)。
+
+MV200 还集成 Lightspark 播放器运行 Flash（`.swf`）游戏，游戏放在
+`roms/flash`。MV200 的 Mali-450 只有 OpenGL ES 2.0，Ruffle 所需的 GLES 3.0
+不可用，所以这里用的是 Lightspark 的 GLES2 后端。注意 Flash 内容依赖鼠标与
+键盘，当前**不支持手柄**。详见 [docs/FLASH.md](docs/FLASH.md)。
 
 ### 核心构建与 TF 成品目录
 
@@ -357,8 +363,8 @@ emuelec-for-hi3798mv100/
 bootargs、内核模块暂存、Dropbear、wpa_supplicant/wpa_cli、alsa-lib（仅当厂商树
 缺少 64 位 libasound）、GLES2、GLES1、SDL2、RetroArch、12 个核心、
 EmulationStation、运行时暂存与 TF 成品打包、rootbox 合成、rootfs ext4、
-镜像规范化，以及 ABI/依赖/发布内容审计；MV200 还会额外生成 USB 启动盘镜像。
-任一阶段失败都会停止，不会把半成品报告为成功。
+镜像规范化，以及 ABI/依赖/发布内容审计；MV200 还会额外编译 Lightspark（Flash）、
+PPSSPP 并生成 USB 启动盘镜像。任一阶段失败都会停止，不会把半成品报告为成功。
 
 MV100 目标是 ARMv7 EABI5 softfp、Cortex-A7、VFPv3-D16，动态加载器为
 `/lib/ld-linux.so.3`；MV200 目标是 AArch64 LP64、ARMv8-A，动态加载器为

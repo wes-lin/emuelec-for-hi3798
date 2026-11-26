@@ -1,0 +1,189 @@
+# Adobe Flash / SWF（MV200）
+
+Flash 游戏在 MV200 上由独立播放器 **Lightspark** 运行，不是 libretro 核心。
+内部游戏放在 `/storage/roms/flash`，TF 游戏放在
+`/media/emuelec-tf/EmuELEC/roms/flash`，扩展名为 `.swf`。
+菜单启动 `run-lightspark.sh`，退出播放器后自动返回 EmulationStation。
+
+该功能**只在 `HISTB_TARGET=mv200` 下构建**。MV100 既不构建也不在
+`es_systems.cfg` 中发布 `flash` / `tf-flash`，原因见下一节。
+
+## 为什么不是 Ruffle
+
+MV200 的 GPU 是 Mali-450（Utgard）。厂商 `libMali.so` 只导出
+
+```text
+OpenGL ES 2.0 "bd8eb96"
+OpenGL ES-CM 1.1
+OpenGL ES GLSL ES 1.00
+```
+
+没有任何 GLES 3.x，也没有 Vulkan。而 Ruffle 的渲染后端是 wgpu，其 GL 后端
+在建立上下文后立即检查版本：
+
+```text
+wgpu-hal src/gles/adapter.rs:
+    if es_ver < (3, 0) { warn!("Returned GLES context is ... when 3.0+ was requested"); return None; }
+```
+
+因此 Ruffle 桌面版和实验性的 `ruffle_libretro` 在这块板子上都无法初始化。
+官方预编译的 `ruffle-0.8.0-linux-aarch64` 还要求 `GLIBC_2.39` 与
+`libssl.so.3`，而本目标的上限是 glibc 2.22（`HISTB_MAX_GLIBC`），ABI 也不通。
+
+Lightspark 有原生 GLES2 后端（nanovg）和 SDL2 窗口路径，正好落在厂商
+EGL/fbdev 链路上，所以选它。
+
+## 兼容性预期
+
+Lightspark 的上游 `SUPPORT_STATUS.md` 里，ActionScript 1/2 时代的小游戏多数
+可用，AS3 的大型作品（Super Smash Flash 2 之类）基本不可用，部分条目标注
+"partially working / slow / regressed"。Cortex-A7 级别的填充率下，nanoVG 的
+2D 混合开销明显，复杂画面会掉帧。
+
+**输入是鼠标与键盘，不是手柄。** Lightspark 的 SDL 事件循环
+（`src/backends/sdl/event_loop.cpp`）只处理 `SDL_KEYDOWN/KEYUP`、
+`SDL_MOUSEBUTTON*`、`SDL_MOUSEMOTION`、`SDL_MOUSEWHEEL` 和
+`SDL_TEXTINPUT`，完全不读取 `SDL_GameController`。大量 Flash 游戏依赖鼠标
+悬停与点击，因此：
+
+- 只用 USB 键盘 / 鼠标（多数盒子可识别 HID）体验最好；
+- 手柄目前**不可用**，启动器会在日志里明确提示一句，而不是静默无响应。
+
+想要手柄必须另外加一层 joy2key/uinput 映射，本移植目前**没有**实现。
+
+## 存档与配置位置
+
+Lightspark 通过 XDG 变量解析路径，启动器把它们全部指向持久化分区：
+
+| XDG 变量 | 位置 |
+| --- | --- |
+| `XDG_CONFIG_HOME` | `/storage/ee/config/.config`（播放器配置在 `lightspark/`） |
+| `XDG_DATA_HOME` | `/storage/ee/config/.local/share`，其中 `lightspark` 链接到 `/storage/savefiles/flash` |
+| `XDG_CACHE_HOME` | `/storage/ee/config/.cache` |
+
+首次启动创建以下目录；已有真实目录或自定义链接会保留：
+
+| 用途 | 位置 |
+| --- | --- |
+| 存档（SharedObject `.sol`） | `/storage/savefiles/flash` |
+| 即时状态 | `/storage/savestates/flash` |
+| 截图 | `/storage/screenshots/flash` |
+
+Lightspark 与 RetroArch、PPSSPP 共用 `/var/run/histb-retroarch.lock`，并在
+MV200 单一 ALSA PCM 上等待 `closed` 后才启动，因此不会出现第二个实例抢占声卡。
+
+## 构建
+
+完整构建在 EmulationStation（步骤 13）之后调用
+`port/components/build-lightspark.sh`；它依赖步骤 10 生成的 SDL2 头文件
+（`SDL_config.h` 决定 Mali 视频驱动与 ALSA 音频驱动）和 EmulationStation
+依赖前缀里的 libcurl 头文件。
+
+组件脚本做四件事：
+
+1. 用 `SOURCES.lock` 固定的 `xz-5.2.3` 构建静态 `liblzma`。上游
+   `CMakeLists.txt` 无条件 `pkg_check_modules(LZMA REQUIRED liblzma)`，而厂商树
+   只为 qt-player 样例附带该库。
+2. 生成目标的 pkg-config 描述：`egl`、`glesv2`（厂商 tree）、`sdl2`、`libcurl`。
+   `PKG_CONFIG_LIBDIR` 只指向该目录，避免链接到宿主机的同名库。
+3. 用 `port/cmake/lightspark-mv200.cmake` 配置 Lightspark：GLES2 后端、
+   关闭 NPAPI/PPAPI 插件、关闭 JIT/LLVM/RTMP/cairo。
+4. 暂存 `bin/lightspark`、`lib/liblightspark.so.0.10.0`、`lib/libCore.so` 和许可，
+   然后跑 ABI 门禁。
+
+两个补丁位于 `port/patches/`：
+
+| 补丁 | 原因 |
+| --- | --- |
+| `Lightspark-CMake320-Install.patch` | 上游 `INSTALL(TARGETS ... RUNTIME_DEPENDENCY_SET ...)` 需要 CMake ≥ 3.21，本移植固定使用 3.20.6 |
+| `Lightspark-GCC5-StdIsnan.patch` | 厂商 gcc 5.1.1 在 `using namespace std` 下无法在 `::isnan` 与 `std::isnan` 之间选择重载，上游新工具链没有暴露该问题 |
+
+固定提交 `597425a2b8cd79cdeebed0a5f5a4d49cfdee12e6`，归档 SHA-256 在
+`SOURCES.lock` 中。
+
+`ENABLE_LIBAVCODEC=OFF` 是刻意的：Lightspark 的 FFmpeg 胶水代码面向
+libavcodec 55/56 API（`avcodec_decode_audio3`、`AVStream::codecpar`），与 PPSSPP
+固定的 FFmpeg 3.1 头文件不兼容，而 FLV/H.264 视频只在少数带视频的 SWF 中出现。
+关闭后 `SWF` 的位图、矢量、声音（MP3/ADPCM/Nellymoser）路径不受影响。
+
+## 验证
+
+| 门禁 | 内容 |
+| --- | --- |
+| `checks/check-elf-abi.sh` | ELF64 AArch64、解释器、`GLIBC_2.17` 上限 |
+| `checks/check-lightspark.sh` | 运行文件齐全、soname 链接、不得依赖 libGL/X11/Wayland/Vulkan、必须链接厂商 `libEGL.so`、`es_systems.cfg` 已发布该入口 |
+| `checks/check-runtime-deps.sh` | 依赖闭包覆盖 `lib/lightspark` |
+| `tests/test-lightspark-launcher.py` | 真实启动器：argv 透传、持久化链接、共享锁拒绝第二个实例、缺 ROM/缺播放器的错误码 |
+| `tests/test-lightspark-smoke.sh` | 用 `qemu-aarch64` 跑目标二进制加载真实 SWF，确认解析完成并进入事件循环（无 qemu 时跳过） |
+
+镜像审核（`checks/check-rootfs-image.sh`）会从 rootfs 里提取
+`/opt/emuelec` 再跑同样的 `check-lightspark.sh`，因此"打包了但没进镜像"会失败。
+
+## 真机测试记录（2026-11-27，192.168.5.16）
+
+板子：Hi3798MV200，6.12.0-20261126，Mali-450，1902×1080 fbdev。把构建产物手工
+推到 `/opt/emuelec` 后实测：
+
+| 项目 | 结果 |
+| --- | --- |
+| `lightspark --version` | `Lightspark version 0.10.0`，与目标 ABI 一致 |
+| 动态依赖 | `ld-linux-aarch64.so.1 --list` 对三个 ELF 全部 `all resolved` |
+| GLES2 上下文 | `OpenGL Vendor=ARM Version=OpenGL ES 2.0 "bd8eb96" Renderer=Mali-450 MP GLSL=OpenGL ES GLSL ES 1.00` |
+| 帧缓冲输出 | 抓到真实画面（测试 SWF 的图形 + "Hello World" 文本），非黑屏 |
+| 帧率 | 简单 AVM1 测试 SWF 稳定 `FPS: 23` |
+| 退出码 | 三个测试 SWF 经 `run-lightspark.sh` 全部 `exit=0` |
+| 从 ES 侧 | `es_systems.cfg` 的 `flash` 条目与 `/storage/roms/flash/*.swf` 都被识别 |
+
+### 真实游戏实测（`/storage/roms/flash`）
+
+| 游戏 | SWF 版本 | 大小 | 结果 |
+| --- | --- | --- | --- |
+| 拳皇wing 1.2 完全版 | 8 (AS2) | 15.3 MB | **可玩**：40 秒连续运行稳定，退出 `exit=0`，无 GL 错误 |
+| 死神VS火影 1.6 | 9 (AS2) | 7.4 MB | 能启动并渲染出"正在载入…"（中文正常），约 4 秒后 SIGSEGV |
+| 造梦西游2 升级版 | 10 (AS3) | 8.9 MB | 能启动并渲染，运行中 SIGSEGV，伴随 `GL_OUT_OF_MEMORY` |
+
+两个失败案例的根因是**显存上限，不是渲染管线**：
+
+- 设备树的 `reserved-memory/mmz-pool/size` 是 **256 MiB**，这是 Mali-450 唯一能用的
+  显存池（`mem=1G` 的系统内存不参与 GPU 分配）；
+- 游戏加载期间 Mali 返回 `GL error 505`，即 `GL_OUT_OF_MEMORY`（见
+  `include/GLES2/gl2.h:147`），紧接着 Mali 驱动内部解引用空指针导致 SIGSEGV
+  ——这类崩溃没有 glibc 的 backtrace，因为它不是堆破坏；
+- 加载阶段 RSS 从 326 MB 涨到 634 MB 后进程死亡；`dmesg` 里没有 OOM killer 记录，
+  确认是 GPU 侧而不是 Linux 侧的资源耗尽；
+- `-sc 0.5`（缩小窗口）和 `-q low`（降质量）**都不能绕过**，因为瓶颈在一次性加载
+  的位图纹理总量。
+
+拳皇wing 只有 15 MB 且是 AS2，纹理总量落在 256 MiB 以内，所以完整跑通。这也说明
+**中文渲染、AS2 解释器、GLES2 管线、输入事件路径都是好的**，失败只发生在纹理预算
+更大的作品上。
+
+真机上发现并修复了两个问题，都已固化成补丁或脚本修正：
+
+1. **退出时堆破坏**（`free(): invalid next size (fast)`，exit 134）。
+   `delete sys` → `SystemState::~SystemState` → `ASWorker::finalize()` 用
+   `it = constantrefs.erase(it); delete o;` 遍历，`Class_base` 的析构又去销毁迭代器
+   已经释放的那个 `std::set` 节点。**只在渲染线程真正出过帧时复现**：同一个二进制
+   加 `--disable-rendering` 退出是干净的。修复见
+   `port/patches/Lightspark-Shutdown-Crash.patch`：`sys->destroy()`（已停好渲染与
+   输入线程）之后直接 `_exit()`，跳过这段必然崩溃的析构。
+2. **启动器把播放器带进 imgui 窗口**（`Failed to initialize OpenGL loader!` + SIGSEGV）。
+   Lightspark 的自写参数解析只认两段式 `--log-level 3`；写成 `--log-level=3` 时该参数
+   落进位置参数分支被当成影片名，程序转而进入 imgui 启动器窗口，而 Mali fbdev 没有
+   它需要的 GL loader。`run-lightspark.sh` 已改成两段式，测试里也钉住了这一点。
+
+`-fno-strict-aliasing` 也加进了构建参数（GCC 5.1 对 `src/utils/optional.h` 的
+type-punning 有告警），但它**不是**上面崩溃的原因——加上之后复现照旧，保留它只是
+稳妥。
+
+## 仍未验证的部分
+
+- **声音**：测试用的 SWF 没有音频，ALSA 输出路径尚未实测。
+- **鼠标/键盘实际输入**：事件路径已确认编译进去，但没有在板子上做交互验证。
+- **手柄映射**：如上，未实现。
+- **大纹理游戏**：受 256 MiB MMZ 限制，7 MB 以上的 AS2/AS3 作品在加载阶段就会
+  耗尽显存。要真正支持这类游戏，需要换用带 DRM/GEM 的 GLES 驱动（本项目没有）
+  或扩大 MMZ 池（SDK 侧 bootargs/DTB 改动，未尝试）。
+
+打包不包含任何 SWF 游戏；测试用的 SWF 来自 Lightspark 上游测试语料，只存在于
+构建机的 `cache/`，不进镜像也不进发布包。

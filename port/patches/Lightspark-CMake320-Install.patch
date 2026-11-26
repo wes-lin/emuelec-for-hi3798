@@ -1,0 +1,13 @@
+--- a/src/CMakeLists.txt	2026-11-26 23:56:29.891310245 +0800
++++ b/src/CMakeLists.txt	2026-11-26 23:56:29.986788743 +0800
+@@ -523,7 +523,9 @@
+ PACK_LIBRARY(spark $<TARGET_FILE:spark>)
+ PACK_LIBRARY(nativeextension $<TARGET_FILE:nativeextension>)
+ #We have to use LIBRARY on linux and RUNTIME on win32
+-INSTALL(TARGETS spark RUNTIME_DEPENDENCY_SET spark_dependencies RUNTIME DESTINATION ${PRIVATELIBDIR} LIBRARY DESTINATION ${PRIVATELIBDIR} ARCHIVE DESTINATION ${PRIVATELIBDIR})
++# HiSTB: RUNTIME_DEPENDENCY_SET needs CMake >= 3.21; the portable CMake used by
++# this port is 3.20.6, so install the two libraries without the dependency set.
++INSTALL(TARGETS spark RUNTIME DESTINATION ${PRIVATELIBDIR} LIBRARY DESTINATION ${PRIVATELIBDIR} ARCHIVE DESTINATION ${PRIVATELIBDIR})
+ INSTALL(TARGETS nativeextension RUNTIME DESTINATION ${PRIVATELIBDIR} LIBRARY DESTINATION ${PRIVATELIBDIR} ARCHIVE DESTINATION ${PRIVATELIBDIR})
+ 
+ # taken from https://github.com/wxFormBuilder/wxFormBuilder/blob/master/src/CMakeLists.txt to add dlls of dependencies to nsis installer

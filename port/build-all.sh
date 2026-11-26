@@ -78,12 +78,21 @@ echo "[12/19] Target libretro core set (clean)"
 echo "[13/19] EmulationStation and dependencies (clean)"
 "${SCRIPT_DIR}/components/build-emulationstation.sh"
 
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  # Needs the configured SDL2 headers from step 10 and libcurl headers from
+  # EmulationStation's dependency prefix, so it runs after both.
+  echo "Standalone Lightspark Flash player (GLES2)"
+  "${SCRIPT_DIR}/components/build-lightspark.sh"
+fi
+
 else
   echo "Reusing built EmuELEC applications; rootfs is still assembled and audited"
 fi
 
 echo "[14/19] Runtime staging and configuration tests"
 python3 "${SCRIPT_DIR}/tests/test-ppsspp-launcher.py"
+python3 "${SCRIPT_DIR}/tests/test-lightspark-launcher.py"
+"${SCRIPT_DIR}/tests/test-lightspark-smoke.sh"
 "${SCRIPT_DIR}/tests/test-runtime-exec.sh"
 "${SCRIPT_DIR}/tests/test-es-systems-upgrade.sh"
 "${SCRIPT_DIR}/tests/test-multicore-config.sh"
