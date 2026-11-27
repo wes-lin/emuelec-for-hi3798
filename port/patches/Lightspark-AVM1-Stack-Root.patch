@@ -1,0 +1,29 @@
+--- a/src/scripting/avm1_interpreter.cpp	2026-11-24 00:01:03.000000000 +0800
++++ b/src/scripting/avm1_interpreter.cpp
+@@ -40,6 +40,15 @@
+ 
+ void ACTIONRECORD::PushStack(std::stack<asAtom> &stack, const asAtom &a)
+ {
++	// The AVM1 operand stack must hold a strong reference to every object it
++	// carries.  The stack is otherwise a borrow of whoever created the atom,
++	// and a re-entrant script (for example a timer callback dispatched from
++	// SystemState::updateTimers during a later ActionGetMember) can drop that
++	// last reference and free the object while it is still on the stack.  The
++	// matching release happens in the instruction's own ASATOM_DECREF after it
++	// pops the atom, not here.
++	if (asAtomHandler::isObject(a))
++		asAtomHandler::getObjectNoCheck(a)->incRef();
+ 	stack.push(a);
+ }
+ 
+@@ -49,6 +58,10 @@
+ 		return asAtomHandler::undefinedAtom;
+ 	asAtom ret = stack.top();
+ 	stack.pop();
++	// NOTE: do not release the strong reference PushStack took.  The caller
++	// owns the atom now and its existing ASATOM_DECREF is what balances the
++	// PushStack incRef.  Releasing here would double-free objects that an
++	// instruction reads but does not DECREF.
+ 	return ret;
+ }
+ asAtom ACTIONRECORD::PeekStack(std::stack<asAtom>& stack)

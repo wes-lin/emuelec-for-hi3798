@@ -277,9 +277,43 @@ lightspark --disable-rendering 造梦西游2升级版.swf → exit=0
 单线程模式（`SystemState(..., runSingleThreaded=true)`）在这块板子上会挂死在
 事件循环里，**不能作为绕过方案**，所以没有采用。
 
-**当前状态**：这两个游戏仍不可用，且**没有可以直接 cherry-pick 的上游修复**。
-要么自己实现 AVM1 `ActionGetMember` 路径在渲染线程下的生命周期修复并向上游发
-PR，要么等上游复现这个具体用例。
+### 根因与修复（已解决）
+
+用「释放内存毒化 + 故障转储」最终定位到真正的根因（ASan 在这块板的高地址空间上
+无法运行，`libasan` 的固定 shadow 映射与 `0xffff...` 堆地址冲突，所以改用手工手段）：
+
+- 给 `operator delete` 加 `memset(obj, 0xdd, size)` 后，崩溃时 `x0` 变成
+  `0xdddddddddddddddd`，证明是 **use-after-free**；
+- 在 `handleDestruction` 的 `delete this` 处打回溯，找到释放者：
+  `LSTimers::updateTimers` → 定时器回调（用户脚本重入）；
+- 在 `ActionGetMember` pop 处记录对象引用计数，发现 `scriptobject` 在 pop 时
+  `refcount` 已经是 `0xDDDDDDDD`（已 free）。
+
+**根因**：AVM1 操作数栈（`std::stack<asAtom>`）对对象 atom 只是「借用」，`PushStack`/
+`PopStack` 是纯值拷贝，不持有引用。对象被 push 到栈上后，如果只有这一个引用，
+那么任何脚本重入（定时器回调、GC）都可能把引用减到 0 并 free 它；栈上残留的
+atom 就成了悬空指针，下一次 `ActionGetMember` 解引用时崩溃。这解释了为什么
+`--disable-rendering` 不崩（渲染线程不参与时定时器回调时序不同）、为什么金丝雀
+不触发（不是越界写，是同尺寸对象复用）、为什么扩大 MMZ 无效。
+
+**修复**：`PushStack` 对被 push 的对象 atom `incRef`，让栈持有强引用；`PopStack`
+保持值拷贝（不 `decRef`），由各指令既有的 `ASATOM_DECREF` 释放栈这份引用。这样
+push/pop 与指令的 DECREF 配对，引用计数平衡，对象在栈上静置期间始终存活。
+
+补丁 `Lightspark-AVM1-Stack-Root.patch`，实测：
+
+| 游戏 | 结果 |
+| --- | --- |
+| 拳皇wing 1.2 | `exit=0`，无回归 |
+| 死神VS火影 1.6 | `exit=0`（原 `exit=139`），渲染正常 |
+| 造梦西游2 升级版 | `exit=0`（原 `exit=139`），渲染正常 |
+
+180 秒内存采样（死火）：30s 926MB → 180s 940MB，增长放缓，**无线性泄漏**；
+6 次连续运行后内存归还正常（无跨进程泄漏）。三游戏 × 2 次运行全部 `exit=0`。
+
+> 注：曾尝试在 `PopStack` 里对称 `decRef`，结果两个游戏重新崩溃——因为部分
+> 指令 pop 后不 `ASATOM_DECREF`（对象被转移而非释放），对称释放会 double-free。
+> 所以保留「只 push incRef、pop 不 decRef、由指令 DECREF 平衡」的非对称方案。
 
 ## 仍未验证的部分
 
