@@ -138,7 +138,7 @@ libavcodec 55/56 API（`avcodec_decode_audio3`、`AVStream::codecpar`），与 P
 
 | 游戏 | SWF 版本 | 大小 | 结果 |
 | --- | --- | --- | --- |
-| 拳皇wing 1.2 完全版 | 8 (AS2) | 15.3 MB | **可玩**：40 秒连续运行稳定，退出 `exit=0`，无 GL 错误 |
+| 拳皇wing 1.2 完全版 | 8 (AS2) | 15.3 MB | 脚本执行超时（`Script limit error`），AS2 脚本过慢；需单独排查，与 use-after-free 崩溃无关 |
 | 死神VS火影 1.6 | 9 (AS2) | 7.4 MB | 能启动并渲染出"正在载入…"（中文正常），约 4 秒后 SIGSEGV |
 | 造梦西游2 升级版 | 10 (AS3) | 8.9 MB | 能启动并渲染，运行中 SIGSEGV，伴随 `GL_OUT_OF_MEMORY` |
 
@@ -154,9 +154,11 @@ libavcodec 55/56 API（`avcodec_decode_audio3`、`AVStream::codecpar`），与 P
 - `-sc 0.5`（缩小窗口）和 `-q low`（降质量）**都不能绕过**，因为瓶颈在一次性加载
   的位图纹理总量。
 
-拳皇wing 只有 15 MB 且是 AS2，纹理总量落在 256 MiB 以内，所以完整跑通。这也说明
-**中文渲染、AS2 解释器、GLES2 管线、输入事件路径都是好的**，失败只发生在纹理预算
-更大的作品上。
+拳皇wing 的失败形态与另外两个不同：它**不崩**，而是 AS2 脚本执行超过 20 秒触发
+`ScriptLimitException`（`Reached maximum script execution time of 20 seconds`），
+游戏逻辑没真正跑起来。这跟死火/造梦西游2 的 use-after-free 是两码事——拳皇wing
+的问题是 AVM1 解释器对它的 AS2 脚本执行过慢，需要单独排查。
+
 
 真机上发现并修复了两个问题，都已固化成补丁或脚本修正：
 
@@ -304,7 +306,7 @@ push/pop 与指令的 DECREF 配对，引用计数平衡，对象在栈上静置
 
 | 游戏 | 结果 |
 | --- | --- |
-| 拳皇wing 1.2 | `exit=0`，无回归 |
+| 拳皇wing 1.2 | 脚本执行超时（`Script limit error`，AS2 脚本过慢），**与本次崩溃无关，需另查** |
 | 死神VS火影 1.6 | `exit=0`（原 `exit=139`），渲染正常 |
 | 造梦西游2 升级版 | `exit=0`（原 `exit=139`），渲染正常 |
 
@@ -314,6 +316,22 @@ push/pop 与指令的 DECREF 配对，引用计数平衡，对象在栈上静置
 > 注：曾尝试在 `PopStack` 里对称 `decRef`，结果两个游戏重新崩溃——因为部分
 > 指令 pop 后不 `ASATOM_DECREF`（对象被转移而非释放），对称释放会 double-free。
 > 所以保留「只 push incRef、pop 不 decRef、由指令 DECREF 平衡」的非对称方案。
+
+### 对照实验澄清：拳皇wing 不是本次修复的回归
+
+补丁落地后拳皇wing 出现 `Script limit error`（黑屏、fps=0），一度被怀疑是
+`PushStack` 的 incRef 引入回归。做了无补丁对照构建（`build/lightspark-control`，
+`avm1_interpreter.cpp` 回退 pristine），拳皇wing **同样黑屏 + 脚本超时**：
+
+| 游戏 | 无补丁对照 | 有 AVM1 补丁 |
+| --- | --- | --- |
+| 拳皇wing 1.2 | 黑屏，脚本超时 | 黑屏，脚本超时 |
+| 死神VS火影 1.6 | 崩溃 139 | 正常 exit=0 |
+| 造梦西游2 | 崩溃 139 | 正常 exit=0 |
+
+结论：拳皇wing 的脚本超时是它自身的 AS2 脚本执行过慢，**早于**本次修复就存在，
+不是回归。turn 6 报告它"可玩"是误判（抓到了它超时前闪现的一帧）。拳皇wing 需要
+单独排查 AVM1 解释器的脚本执行性能。
 
 ## 仍未验证的部分
 
