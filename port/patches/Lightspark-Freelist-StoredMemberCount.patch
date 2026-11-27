@@ -1,0 +1,25 @@
+diff -ruN a/src/asobject.h b/src/asobject.h
+--- a/src/asobject.h
++++ b/src/asobject.h
+@@ -3188,6 +3188,21 @@
+ 		LOG_CALL("pushtofreelist:"<<freelistsize<<" "<<obj<<" "<<this);
+ 		obj->setCached();
+ 		obj->resetRefCount();
++		// HiSTB: clear the stored-member counters together with the refcount.
++		//
++		// destructIntern() asserts these are zero before an object reaches this
++		// point, but that assert is compiled out in release builds, and the
++		// counters are otherwise only cleared by setRefConstant().  A cached
++		// object therefore kept the previous owner's count.  Once it is reused
++		// (getInstance*/getInstanceSNoArgs only call resetCached()), the stale
++		// count is below the fresh refcount, so removeStoredMember() passes its
++		// asserts and decrements other objects one extra time: their refcount
++		// hits zero while an atom still points at them and the movie later
++		// branches through freed memory.  On this target that surfaced as a
++		// jump to 0xfffb... from ACTIONRECORD::executeActions on an AVM1
++		// GetMember, deterministically for the larger AS2 titles.
++		obj->resetStoredMemberCount();
++		obj->resetStoredMemberCountStatic();
+ 		freelist[freelistsize++]=obj;
+ 		return true;
+ 	}

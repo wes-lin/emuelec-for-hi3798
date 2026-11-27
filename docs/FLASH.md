@@ -176,6 +176,63 @@ libavcodec 55/56 API（`avcodec_decode_audio3`、`AVStream::codecpar`），与 P
 type-punning 有告警），但它**不是**上面崩溃的原因——加上之后复现照旧，保留它只是
 稳妥。
 
+## 崩溃根因排查（AS2 大作的 SIGSEGV）
+
+`死神VS火影1.6` 和 `造梦西游2升级版` 在加载阶段稳定 SIGSEGV，退出码 139。这一节
+记录定位过程，避免以后重复踩坑。
+
+**先纠正一个早期误判**：第一轮怀疑是 Mali 显存耗尽（曾看到 `GL error 505`）。
+把 MMZ 池从 256 MiB 扩到 384 MiB 后崩溃依旧，且 `GL_OUT_OF_MEMORY` 消失，
+因此**不是显存问题**。扩大池子的改动保留（池子是 `reusable`，不减少系统内存），
+但它不是这两个游戏崩溃的原因。
+
+**定位方法**：板上没有 gdb，用三步把问题收敛到一个指令。
+
+1. 抓 core，解析 `NT_PRSTATUS` 和 `NT_FILE`：
+
+   ```text
+   pc = 0xfffb000000000072      ← 不是代码地址
+   lr → ACTIONRECORD::executeActions  (avm1_interpreter.cpp:2105)
+   ```
+
+2. 给 `main()` 加临时 `SIGSEGV` handler（`HISTB_FAULT_TRACE=1` 才启用），
+   打印 `si_addr` / `pc` / `lr` / `sp`、寄存器、以及 `/proc/self/maps` 里的
+   模块基址，再用 `addr2line` 换算。两次不同构建都落到同一偏移 `0x84f7f8`。
+
+3. 反汇编那个调用点，看到的是：
+
+   ```asm
+   84f7d0: ldr x6, [x0,#56]     ; 从对象 +56 取“虚函数”
+   84f7f0: mov x0, x20          ; x20 = 该对象
+   84f7f4: blr x6               ; 跳过去
+   ```
+
+   崩溃时 dump 出的对象内容是决定性的：
+
+   ```text
+   +0  = 0xffff280001d8    ← vtable 指针本身就是野的
+   +56 = 0x3f800000        ← 这是浮点 1.0，被当成函数指针
+   pc  = 0xffff280001f8    ← = 野基址 0x1d8 + 0x20
+   ```
+
+   即：**一个已经被释放/覆盖的对象仍被当作 `ASObject*` 使用**，它的 vtable 槽
+   里正好残留着数值 1.0（Number 对象的 `dval`）。这与 `AVM1` 的 `ActionGetMember`
+   对数值 atom 调 `toObject()` → `abstract_d()` 分配 Number 的路径吻合。
+
+**这不是我的构建配置问题**：`debug` 构建在更早的地方先撞上
+`addStoredMember` 的断言（那是 debug-only 的边界误报，`insertVar` 里
+`addStoredMember()` 先于 `storedmembercountstatic++` 调用），
+而 `release` 优化构建才稳定复现到上面那个 `GetMember` 路径。
+
+**已尝试并排除的修复**：`asfreelist::pushObjectToFreeList()` 没有像
+`setRefConstant()` 那样清除 `storedmembercount`，复用对象会带着上一次的脏值，
+确实会让 `removeStoredMember()` 多减别人的引用计数。补丁见
+`Lightspark-Freelist-StoredMemberCount.patch`，**但实测不能解决这两个游戏**，
+所以它属于顺带修掉的一个真实缺陷，不是本次崩溃的根因。
+
+**当前状态**：这两个游戏仍不可用。剩下的路是给上游做 AVM1/AVM2 对象生命周期
+的功能性修复，工作量是"给 Lightspark 开发功能"，不是本移植能顺手解决的。
+
 ## 仍未验证的部分
 
 - **声音**：测试用的 SWF 没有音频，ALSA 输出路径尚未实测。

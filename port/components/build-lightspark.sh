@@ -177,6 +177,8 @@ patch -d "${LIGHTSPARK_SRC}" -p1 --batch --fuzz=0 \
   <"${SCRIPT_DIR}/patches/Lightspark-GCC5-StdIsnan.patch"
 patch -d "${LIGHTSPARK_SRC}" -p1 --batch --fuzz=0 \
   <"${SCRIPT_DIR}/patches/Lightspark-Shutdown-Crash.patch"
+patch -d "${LIGHTSPARK_SRC}" -p1 --batch --fuzz=0 \
+  <"${SCRIPT_DIR}/patches/Lightspark-Freelist-StoredMemberCount.patch"
 
 # Only the descriptions written above may be visible: a host liblzma or
 # host SDL2 would link cleanly and then fail on the device.
