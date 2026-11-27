@@ -230,8 +230,56 @@ type-punning 有告警），但它**不是**上面崩溃的原因——加上之
 `Lightspark-Freelist-StoredMemberCount.patch`，**但实测不能解决这两个游戏**，
 所以它属于顺带修掉的一个真实缺陷，不是本次崩溃的根因。
 
-**当前状态**：这两个游戏仍不可用。剩下的路是给上游做 AVM1/AVM2 对象生命周期
-的功能性修复，工作量是"给 Lightspark 开发功能"，不是本移植能顺手解决的。
+**上游状态（2026-11-27 核对）**：固定的提交 `597425a2b8cd`（2026-11-23）
+**就是当前 master 的最新提交**，之后没有新提交，所以不存在"更新一下就好了"的选项。
+
+已知的引用计数相关修复全部早于这个提交，因此都已包含在镜像里：
+
+| 提交 | 日期 | 内容 |
+| --- | --- | --- |
+| `7c8e0f1c36` | 2023-08-18 | `[AVM1] remove unnecessary refcounting`，修复 issue #1090「AVM1 function/method calls in registers finalizing too early」 |
+| `7804597a8a` | 2026-10-07 | `[ABCVm] fix refcounting for localresults` |
+| `58ab536d00` | 2026-10-31 | `fix refcounting for optimized function calls` |
+| `578ad97dea` | 2026-11-07 | `[Sound] fix refcounting` |
+| `6dd92a560c` | 2026-11-08 | `[ArgumentConversion] fix refcounting` |
+| `99a4973a4f` | 2026-11-09 | `fix several possible crashes on shutdown` |
+
+`7c8e0f1c36` 与我们的症状（AVM1 寄存器里的对象过早终结）最接近，说明**这一类
+bug 上游历史上修过至少一次**，而我们遇到的是同族的另一个实例：用
+`git compare` 确认该提交是我们固定版本的第 1720 个祖先，`behind_by=0`。
+
+上游仍然 open 的相关 issue 只有 `#1114 memory leak`（长时间运行内存持续增长），
+与这里的 use-after-free 崩溃不是同一问题。
+
+### 进一步收窄：这是渲染线程相关的堆覆盖
+
+禁用渲染后**两个游戏都能跑完并 `exit=0`**：
+
+```sh
+lightspark --disable-rendering 死神VS火影1.6.swf   → exit=0
+lightspark --disable-rendering 造梦西游2升级版.swf → exit=0
+```
+
+所以不是纯脚本逻辑错误，而是渲染线程参与时才会发生的对象生命周期/内存覆盖问题。
+
+两个游戏崩溃时 dump 出的对象布局**完全一致**，说明是同一处：
+
+```text
+死神VS火影    +0 = 0xffff280001d8  ...  +56 = 0x000000003f800000
+造梦西游2     +0 = 0xffff440001d8  ...  +56 = 0x448ac0003f800000
+```
+
+`+56` 里的 `0x3f800000` 是 float `1.0`（造梦西游那个还叠了一个 `1110.0`），
+即内存被浮点数据覆盖；`+0` 的 `0xffff?_00001d8` 是一个不存在的页
+（`0xffff44000000` 不在 `/proc/self/maps` 里），即 vtable 指针本身已经被写坏。
+调用点仍是 `ldr x6,[x0,#56]; blr x6`。
+
+单线程模式（`SystemState(..., runSingleThreaded=true)`）在这块板子上会挂死在
+事件循环里，**不能作为绕过方案**，所以没有采用。
+
+**当前状态**：这两个游戏仍不可用，且**没有可以直接 cherry-pick 的上游修复**。
+要么自己实现 AVM1 `ActionGetMember` 路径在渲染线程下的生命周期修复并向上游发
+PR，要么等上游复现这个具体用例。
 
 ## 仍未验证的部分
 
