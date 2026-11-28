@@ -74,5 +74,53 @@ fi
 # positional branch, gets taken as the movie name and pushes the player into the
 # imgui launcher window, which then dies with "Failed to initialize OpenGL
 # loader!" because the Mali fbdev EGL surface has no such loader.
+if [ "${HISTB_FLASH_LOWRES:-1}" = 1 ] && command -v fbset >/dev/null 2>&1; then
+    flash_fb_device=${HISTB_FLASH_FB_DEVICE:-/dev/fb0}
+    if [ -c "$flash_fb_device" ] && [ -w "$flash_fb_device" ]; then
+        # HiFB resets the layer on its last close. Keep it open across fbset
+        # and SDL/EGL initialization so SDL actually sees the smaller mode.
+        exec 8<>"$flash_fb_device"
+        flash_fb_geometry=$(fbset -fb "$flash_fb_device" | awk '/geometry/ { print $2, $3, $4, $5, $6; exit }')
+        case "$flash_fb_geometry" in
+            ''|*[!0-9\ ]*) exec 8>&- ;;
+            *)
+                read -r flash_fb_width flash_fb_height flash_fb_vwidth flash_fb_vheight flash_fb_bpp <<EOF
+$flash_fb_geometry
+EOF
+                if [ -n "$flash_fb_bpp" ] && [ "$flash_fb_width" -gt 960 ] && [ "$flash_fb_height" -gt 540 ] &&
+                   fbset -fb "$flash_fb_device" -g 960 540 960 1080 "$flash_fb_bpp"; then
+                    restore_flash_fb() {
+                        fbset -fb "$flash_fb_device" -g "$flash_fb_width" "$flash_fb_height" \
+                            "$flash_fb_vwidth" "$flash_fb_vheight" "$flash_fb_bpp" || :
+                        exec 8>&-
+                    }
+                    trap restore_flash_fb EXIT
+                    "$RUNTIME_ROOT/bin/histb-runtime-exec" "$RUNTIME_ROOT" \
+                        "$RUNTIME_ROOT/bin/lightspark" --fullscreen --log-level 1 "$ROM" "$@" &
+                    flash_player_pid=$!
+                    stop_flash_player() {
+                        kill -TERM "$flash_player_pid" 2>/dev/null || :
+                        # A busy AVM1 VM can stall shutdown. Keep the parent
+                        # alive to restore the mode even if the child needs
+                        # forced termination; the watchdog must not hold locks.
+                        (sleep 8; kill -KILL "$flash_player_pid" 2>/dev/null || :) 8>&- 9>&- &
+                        flash_watchdog_pid=$!
+                        wait "$flash_player_pid" 2>/dev/null || :
+                        kill "$flash_watchdog_pid" 2>/dev/null || :
+                        exit 143
+                    }
+                    trap stop_flash_player HUP INT TERM
+                    set +e
+                    wait "$flash_player_pid"
+                    flash_status=$?
+                    set -e
+                    trap - HUP INT TERM
+                    exit "$flash_status"
+                fi
+                exec 8>&-
+                ;;
+        esac
+    fi
+fi
 exec "$RUNTIME_ROOT/bin/histb-runtime-exec" "$RUNTIME_ROOT" \
-    "$RUNTIME_ROOT/bin/lightspark" --fullscreen --log-level 3 "$ROM" "$@"
+    "$RUNTIME_ROOT/bin/lightspark" --fullscreen --log-level 1 "$ROM" "$@"

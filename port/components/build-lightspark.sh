@@ -181,6 +181,12 @@ patch -d "${LIGHTSPARK_SRC}" -p1 --batch --fuzz=0 \
   <"${SCRIPT_DIR}/patches/Lightspark-Freelist-StoredMemberCount.patch"
 patch -d "${LIGHTSPARK_SRC}" -p1 --batch --fuzz=0 \
   <"${SCRIPT_DIR}/patches/Lightspark-AVM1-Stack-Root.patch"
+patch -d "${LIGHTSPARK_SRC}" -p1 --batch --fuzz=0 \
+  <"${SCRIPT_DIR}/patches/Lightspark-AVM1-InitAction-Local-Write.patch"
+patch -d "${LIGHTSPARK_SRC}" -p1 --batch --fuzz=0 \
+  <"${SCRIPT_DIR}/patches/Lightspark-GLES2-Texture-Formats.patch"
+patch -d "${LIGHTSPARK_SRC}" -p1 --batch --fuzz=0 \
+  <"${SCRIPT_DIR}/patches/Lightspark-GLES2-RectMask-Cache.patch"
 
 # Only the descriptions written above may be visible: a host liblzma or
 # host SDL2 would link cleanly and then fail on the device.
