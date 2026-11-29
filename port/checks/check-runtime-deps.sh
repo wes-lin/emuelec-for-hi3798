@@ -21,7 +21,6 @@ resolve_library() {
   local directory
   for directory in \
       "${RUNTIME_ROOT}/lib" \
-      "${RUNTIME_ROOT}/lib/lightspark" \
       "${ROOTBOX}/lib" \
       "${ROOTBOX}/lib64" \
       "${ROOTBOX}/usr/lib" \

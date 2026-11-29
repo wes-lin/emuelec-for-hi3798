@@ -36,7 +36,7 @@ def main():
         "nes": "fceumm", "snes": "snes9x2010", "gb": "gambatte",
         "gba-mgba": "mgba", "nds": "melonds", "megadrive": "picodrive",
         "pce": "mednafen_pce_fast", "psx": "pcsx_rearmed",
-        "psp": "ppsspp", "flash": "lightspark",
+        "psp": "ppsspp",
     "dreamcast": "flycast_naomi",
         "naomi": "flycast_naomi", "atomiswave": "flycast_naomi",
         "arcade": "mame2003_plus", "cps1": "fbneo", "cps2": "fbneo", "cps3": "fbneo", "neogeo": "fbneo",
@@ -47,7 +47,7 @@ def main():
         "tf-nds": "melonds",
         "tf-megadrive": "picodrive",
         "tf-pce": "mednafen_pce_fast", "tf-psx": "pcsx_rearmed",
-        "tf-psp": "ppsspp", "tf-flash": "lightspark",
+        "tf-psp": "ppsspp",
     "tf-dreamcast": "flycast_naomi",
         "tf-naomi": "flycast_naomi", "tf-atomiswave": "flycast_naomi",
         "tf-arcade": "mame2003_plus", "tf-fbneo": "fbneo",
@@ -70,9 +70,6 @@ def main():
         if core == "ppsspp":
             prefix = "${HISTB_EE_ROOT}/bin/run-ppsspp.sh"
             wanted_command = prefix + " %ROM%"
-        elif core == "lightspark":
-            prefix = "${HISTB_EE_ROOT}/bin/run-lightspark.sh"
-            wanted_command = prefix + " %ROM%"
         elif core is None:
             prefix = "/bin/sh"
             wanted_command = prefix + " %ROM%"
@@ -88,7 +85,7 @@ def main():
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
             actual = result.stdout.split(b"\0")[:-1]
-            standalone = core in ("ppsspp", "lightspark")
+            standalone = core == "ppsspp"
             wanted = ([core.encode()] if core and not standalone else []) + [rom.encode()]
             if actual != wanted:
                 raise AssertionError(f"{name}: {filename!r}: {actual!r} != {wanted!r}")

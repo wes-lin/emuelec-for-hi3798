@@ -232,12 +232,6 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   install -m 0755 "${RUNTIME_SOURCE}/bin/run-ppsspp.sh" "${OVERLAY}/bin/run-ppsspp.sh"
   install -d "${OVERLAY}/etc/ppsspp"
   install -m 0644 "${RUNTIME_SOURCE}/etc/ppsspp/"* "${OVERLAY}/etc/ppsspp/"
-  # Flash support: Lightspark needs the AArch64 GLES2 runtime, so it is built
-  # and staged only for MV200 (see components/build-lightspark.sh).
-  for required in bin/lightspark lib/liblightspark.so.0.10 share/licenses/lightspark/SOURCE-REVISION; do
-    [[ -e "${OVERLAY}/${required}" ]] || { echo "missing Flash runtime: ${required}" >&2; exit 1; }
-  done
-  install -m 0755 "${RUNTIME_SOURCE}/bin/run-lightspark.sh" "${OVERLAY}/bin/run-lightspark.sh"
 fi
 install -m 0644 "${SCRIPT_DIR}/retroarch-histb.cfg" \
   "${OVERLAY}/etc/retroarch.cfg"
@@ -252,7 +246,7 @@ if [[ "${HISTB_TARGET}" != mv200 ]]; then
 import sys,xml.etree.ElementTree as ET
 p=sys.argv[1];tree=ET.parse(p);root=tree.getroot()
 for system in list(root):
-    if system.findtext('name') in ('psp','tf-psp','flash','tf-flash','dreamcast','tf-dreamcast','naomi','tf-naomi','atomiswave','tf-atomiswave'):root.remove(system)
+    if system.findtext('name') in ('psp','tf-psp','dreamcast','tf-dreamcast','naomi','tf-naomi','atomiswave','tf-atomiswave'):root.remove(system)
 tree.write(p,encoding='utf-8',xml_declaration=True)
 PYPSP
 fi

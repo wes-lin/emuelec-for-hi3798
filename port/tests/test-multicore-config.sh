@@ -278,7 +278,6 @@ expected = {
     "pce": "mednafen_pce_fast",
     "psx": "pcsx_rearmed",
     "psp": "ppsspp",
-    "flash": "lightspark",
     "dreamcast": "flycast_naomi",
     "naomi": "flycast_naomi",
     "atomiswave": "flycast_naomi",
@@ -297,7 +296,6 @@ expected = {
     "tf-pce": "mednafen_pce_fast",
     "tf-psx": "pcsx_rearmed",
     "tf-psp": "ppsspp",
-    "tf-flash": "lightspark",
     "tf-dreamcast": "flycast_naomi",
     "tf-naomi": "flycast_naomi",
     "tf-atomiswave": "flycast_naomi",
@@ -317,8 +315,6 @@ for name, core in expected.items():
     command = systems[name].findtext("command") or ""
     if core == "ppsspp":
         wanted = "run-ppsspp.sh %ROM%"
-    elif core == "lightspark":
-        wanted = "run-lightspark.sh %ROM%"
     elif core is None:
         wanted = '/bin/sh %ROM%'
     else:
