@@ -1,0 +1,60 @@
+#!/bin/sh
+#
+# Set the wall clock before EmulationStation starts.
+#
+# The board has no battery-backed RTC, so the kernel comes up at the epoch and
+# every TLS handshake fails with "certificate is not yet valid".  The download
+# store in the frontend needs a correct clock, and so does anything else that
+# speaks HTTPS.
+#
+# This runs as S94: after S81histb-network (eth0) and S93histb-wifi (wlan0), so
+# whichever interface actually carries traffic already has its route, and before
+# S95emuelec launches the frontend.
+#
+# The environment name carries the number so the script sorts predictably while
+# still reading as S94histb-time; see rcS for the dispatch loop.
+case "${1:-start}" in
+    start|"")
+        SYNC=/usr/bin/histb-time-sync
+        if [ ! -x "${SYNC}" ]; then
+            echo "histb-time: ${SYNC} is missing"
+            exit 0
+        fi
+
+        # Boot must not wait for the network.  EmulationStation does not need a
+        # correct clock to start; only an HTTPS download does.  So the wait and
+        # the query both run in the background, and the frontend comes up
+        # immediately even on a box with no cable and no Wi-Fi.
+        #
+        # A short route wait is kept inside the background job so a normal
+        # (connected) boot still syncs within a few seconds of the interface
+        # coming up.  Two seconds is enough for DHCP to install the route that
+        # S81/S93 just obtained; waiting longer only delays a box that will never
+        # get one.
+        (
+            attempt=0
+            while [ "${attempt}" -lt 5 ]; do
+                if route -n 2>/dev/null | grep -q '^0\.0\.0\.0'; then
+                    break
+                fi
+                sleep 1
+                attempt=$((attempt + 1))
+            done
+            if [ "${attempt}" -ge 5 ]; then
+                echo "histb-time: no default route; clock stays at boot time"
+                exit 0
+            fi
+            "${SYNC}"
+        ) &
+        # Detach from the boot console: rcS must not wait for this job.
+        echo "histb-time: clock sync started in the background"
+        ;;
+    stop|restart|reload)
+        ;;
+    *)
+        echo "usage: $0 {start|stop|restart}" >&2
+        exit 2
+        ;;
+esac
+
+exit 0

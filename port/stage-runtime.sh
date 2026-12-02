@@ -8,6 +8,21 @@ source "${SCRIPT_DIR}/env.sh" >/dev/null
 
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec"
 RUNTIME_SOURCE="${SCRIPT_DIR}/runtime"
+# Retire optional download helpers from reused application overlays. Only
+# explicit files under the verified staging root may be removed.
+case "${OVERLAY}" in
+  "${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec") ;;
+  *) echo "unsafe runtime staging path: ${OVERLAY}" >&2; exit 1 ;;
+esac
+for retired_file in bin/histb-fetch bin/histb-openlist bin/batocera-store \
+                    etc/histb-store.conf etc/histb-store.conf.example; do
+  retired_path="${OVERLAY}/${retired_file}"
+  if [[ -d "${retired_path}" && ! -L "${retired_path}" ]]; then
+    echo "unexpected directory at retired helper path: ${retired_path}" >&2
+    exit 1
+  fi
+  rm -f -- "${retired_path}"
+done
 EGL_ARTIFACTS="${HISTB_WORK_ROOT}/artifacts/egl-smoke"
 AUTOCONFIG_REPO="${HISTB_WORK_ROOT}/cache/sources/retroarch-joypad-autoconfig.git"
 AUTOCONFIG_COMMIT="033151045d378b64e712a92592467800d7924227"
@@ -42,6 +57,25 @@ fi
 # This Flycast build uses port-owned metadata files. Other cores must come from the
 # pinned archive: a missing file there is a recipe drift, not a fallback case.
 CORE_INFO_OVERRIDE="${SCRIPT_DIR}/core-info"
+# libcurl is pinned to --with-ca-bundle=/storage/ee/config/cacert.pem at build
+# time, so the runtime needs a bundle it can install into the writable state
+# tree.  Pinned here so staging, packaging and the image audit cannot drift.
+CA_BUNDLE_SOURCE="${SCRIPT_DIR}/certs/cacert.pem"
+CA_BUNDLE_SHA256="15c6277372c2d5818a73264405d85b6209e72760cd9499df397c79f98a0dccac"
+
+if [[ ! -f "${CA_BUNDLE_SOURCE}" ]]; then
+  echo "missing pinned CA bundle: ${CA_BUNDLE_SOURCE}" >&2
+  exit 1
+fi
+if ! printf '%s  %s\n' "${CA_BUNDLE_SHA256}" "${CA_BUNDLE_SOURCE}" |
+    sha256sum --check --status; then
+  echo "CA bundle checksum mismatch: ${CA_BUNDLE_SOURCE}" >&2
+  exit 1
+fi
+if ! grep -q "BEGIN CERTIFICATE" "${CA_BUNDLE_SOURCE}"; then
+  echo "CA bundle holds no certificates: ${CA_BUNDLE_SOURCE}" >&2
+  exit 1
+fi
 
 if [[ ! -d "${AUTOCONFIG_REPO}/.git" ]] ||
    ! git -C "${AUTOCONFIG_REPO}" cat-file -e "${AUTOCONFIG_COMMIT}^{commit}" 2>/dev/null; then
@@ -233,8 +267,13 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   install -d "${OVERLAY}/etc/ppsspp"
   install -m 0644 "${RUNTIME_SOURCE}/etc/ppsspp/"* "${OVERLAY}/etc/ppsspp/"
 fi
+# Share the exact base version with both old and current ES file interfaces.
+install -m 0644 "${SCRIPT_DIR}/rootfs-overlay/usr/config/EE_VERSION" \
+  "${OVERLAY}/etc/EE_VERSION"
 install -m 0644 "${SCRIPT_DIR}/retroarch-histb.cfg" \
   "${OVERLAY}/etc/retroarch.cfg"
+install -d "${OVERLAY}/share/certs"
+install -m 0644 "${CA_BUNDLE_SOURCE}" "${OVERLAY}/share/certs/cacert.pem"
 install -d "${OVERLAY}/etc/retroarch-core-defaults"
 cp -a "${RUNTIME_SOURCE}/etc/retroarch-core-defaults/." \
   "${OVERLAY}/etc/retroarch-core-defaults/"
@@ -268,6 +307,8 @@ case "${THEME_ROOT_DIR}" in
 esac
 install -d "${THEME_ROOT_DIR}"
 cp -a "${THEME_SOURCE}" "${THEME_DEST}"
+python3 "${SCRIPT_DIR}/components/apply-es-font.py" "${OVERLAY}"
+printf '\nHiSTB: unified text fonts to Noto Sans CJK SC Regular; icon/player fonts retained.\n' >> "${THEME_DEST}/HISTB-CHANGES.txt"
 install -m 0755 "${EGL_ARTIFACTS}/histb-egl-smoke" \
   "${OVERLAY}/bin/histb-egl-smoke"
 install -m 0755 "${EGL_ARTIFACTS}/histb-egl-gles1-smoke" \

@@ -1,0 +1,47 @@
+#!/bin/sh
+# ES consumes one LABEL: value per line. Read the running system, not build-host
+# metadata. HISTB_INFO_ROOT permits offline fixture tests (empty on a device).
+set -eu
+case "${1:-}" in
+    ''|--full) ;;
+    *) echo "usage: batocera-info [--full]" >&2; exit 2 ;;
+esac
+[ "$#" -le 1 ] || exit 2
+ROOT=${HISTB_INFO_ROOT:-}
+if [ -r "${ROOT}/proc/sys/kernel/osrelease" ]; then
+    printf 'KERNEL: %s\n' "$(cat "${ROOT}/proc/sys/kernel/osrelease")"
+fi
+if [ -r "${ROOT}/proc/cpuinfo" ]; then
+    # ARM64 exposes the CPU model as "Processor", ARM32 often as "model name".
+    cpu=$(awk -F: '
+        /^[[:space:]]*(model name|Processor)[[:space:]]*:/ {
+            sub(/^[[:space:]]+/, "", $2); if ($2 != "") { print $2; exit }
+        }' "${ROOT}/proc/cpuinfo")
+    if [ -z "${cpu}" ]; then
+        cpu=$(awk -F: '/^[[:space:]]*CPU part[[:space:]]*:/ {
+            sub(/^[[:space:]]+/, "", $2); print "ARM part " $2; exit
+        }' "${ROOT}/proc/cpuinfo")
+    fi
+    [ -z "${cpu}" ] || printf 'CPU MODEL: %s\n' "${cpu}"
+    cores=$(awk '/^processor[[:space:]]*:/ { n++ } END { print n+0 }' "${ROOT}/proc/cpuinfo")
+    [ "${cores}" -eq 0 ] || printf 'CPU CORES: %s\n' "${cores}"
+fi
+if [ -r "${ROOT}/sys/firmware/devicetree/base/model" ]; then
+    printf 'SYSTEM MODEL: %s\n' "$(tr -d '\000' <"${ROOT}/sys/firmware/devicetree/base/model")"
+fi
+if [ -r "${ROOT}/proc/meminfo" ]; then
+    awk '/^MemTotal:/ { printf "SYSTEM MEMORY: %.0f MiB\n", $2 / 1024 }' "${ROOT}/proc/meminfo"
+fi
+# Older ES builds have no VIDEO DRIVER section. Read the actual device tree
+# identity and label the kernel driver separately from the GL driver version.
+GPU_COMPAT=${ROOT}/sys/class/misc/mali/device/of_node/compatible
+if [ -r "${GPU_COMPAT}" ]; then
+    gpu=$(tr '\000' '\n' <"${GPU_COMPAT}" | awk '
+        /^arm,mali-[0-9]/ { sub(/^arm,mali-/, ""); print "ARM Mali-" $0; exit }
+    ')
+    [ -z "${gpu}" ] || printf 'GPU MODEL: %s\n' "${gpu}"
+fi
+if [ -r "${ROOT}/sys/module/mali/version" ]; then
+    printf 'GPU KERNEL DRIVER: %s\n' "$(cat "${ROOT}/sys/module/mali/version")"
+fi
+exit 0

@@ -1,0 +1,19 @@
+# Clock synchronisation for the HiSTB EmuELEC port.
+#
+# The board has no battery-backed RTC, so the kernel boots at the epoch and
+# every TLS certificate looks "not yet valid".  S81histb-network asks
+# histb-time-sync to set the clock once the interface is up.
+#
+# Board-local overrides belong here; the values below are the shipped defaults.
+
+# Set to 0 to skip the network query entirely (useful for an isolated LAN with
+# no time server, where HTTPS is not needed).
+: "${HISTB_NTP_ENABLE:=1}"
+
+# Tried in order; the first reply whose time looks plausible wins.  Add a local
+# server first if the box is on a network without outbound NTP.
+: "${HISTB_NTP_SOURCES:=ntp.aliyun.com time.cloudflare.com pool.ntp.org}"
+
+# POSIX TZ string, because the image carries no /usr/share/zoneinfo.
+# CST-8 is UTC+8 (the sign is inverted from the UTC offset).  Use UTC0 for UTC.
+: "${HISTB_TZ:=CST-8}"

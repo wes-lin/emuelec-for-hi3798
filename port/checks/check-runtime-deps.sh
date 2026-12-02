@@ -21,6 +21,7 @@ resolve_library() {
   local directory
   for directory in \
       "${RUNTIME_ROOT}/lib" \
+      "${RUNTIME_ROOT}/lib/private" \
       "${ROOTBOX}/lib" \
       "${ROOTBOX}/lib64" \
       "${ROOTBOX}/usr/lib" \
@@ -33,6 +34,9 @@ resolve_library() {
   return 1
 }
 
+elf_roots=("${RUNTIME_ROOT}/bin" "${RUNTIME_ROOT}/lib")
+[[ ! -d "${RUNTIME_ROOT}/sbin" ]] || elf_roots+=("${RUNTIME_ROOT}/sbin")
+[[ ! -d "${RUNTIME_ROOT}/libexec" ]] || elf_roots+=("${RUNTIME_ROOT}/libexec")
 while IFS= read -r elf; do
   if ! "${READELF}" -h "${elf}" >/dev/null 2>&1; then
     continue
@@ -45,7 +49,7 @@ while IFS= read -r elf; do
     fi
   done < <("${READELF}" -d "${elf}" 2>/dev/null |
     sed -n 's/.*Shared library: \[\([^]]*\)\].*/\1/p')
-done < <(find "${RUNTIME_ROOT}/bin" "${RUNTIME_ROOT}/lib" -type f | sort)
+done < <(find "${elf_roots[@]}" -type f | sort)
 
 if (( missing != 0 )); then
   echo "runtime dependency closure failed: ${missing} missing entries" >&2

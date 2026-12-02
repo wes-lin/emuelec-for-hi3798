@@ -1,0 +1,12 @@
+--- a/lib/crau/crau.h
++++ b/lib/crau/crau.h
+@@ -251,8 +251,7 @@
+ # else
+ 
+ #  ifndef CRAU_MAYBE_UNUSED
+-#   if defined(__has_c_attribute) && \
+-    __has_c_attribute (__maybe_unused__)
++#   if 0 /* GCC 5 has no __has_c_attribute; use GNU unused below. */
+ #    define CRAU_MAYBE_UNUSED [[__maybe_unused__]]
+ #   elif defined(__GNUC__)
+ #    define CRAU_MAYBE_UNUSED __attribute__((__unused__))

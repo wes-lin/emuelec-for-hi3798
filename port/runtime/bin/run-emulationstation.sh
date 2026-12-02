@@ -42,6 +42,14 @@ mkdir -p "${ES_CONFIG}" "${STATE_ROOT}/logs" "${STATE_ROOT}/diagnostics" \
     "${STORAGE_ROOT}/roms/mplayer" \
     "${STORAGE_ROOT}/savefiles" "${STORAGE_ROOT}/savestates" \
     "${STORAGE_ROOT}/screenshots" "${STORAGE_ROOT}/playlists"
+# Current ES reads /storage/.config/EE_VERSION; older builds use /usr/config
+# or batocera-version. Never overwrite a user-owned file or symlink here.
+VERSION_SOURCE=${RUNTIME_ROOT}/etc/EE_VERSION
+VERSION_DEST=${STORAGE_ROOT}/.config/EE_VERSION
+if [ ! -e "${VERSION_DEST}" ] && [ ! -L "${VERSION_DEST}" ] && [ -r "${VERSION_SOURCE}" ]; then
+    (set -C; cat "${VERSION_SOURCE}" >"${VERSION_DEST}") || \
+        echo "warning: could not seed ${VERSION_DEST}" >&2
+fi
 SYSTEM_CONF=${STORAGE_ROOT}/.config/emuelec/configs/emuelec.conf
 if [ ! -f "${SYSTEM_CONF}" ]; then
     SYSTEM_CONF_TMP=${SYSTEM_CONF}.new.$$
@@ -55,12 +63,20 @@ if [ ! -f "${SYSTEM_CONF}" ]; then
         # Without this key SystemConf::get() returns "" and the switch showed
         # "off" while port 22 was open.
         printf '%s\n' 'ee_ssh.enabled=1'
+        printf '%s\n' 'ee_samba.enabled=0'
         printf '%s\n' 'system.hostname=emuelec-device'
+        printf '%s\n' 'system.language=zh_CN'
         printf '%s\n' 'global.retroachievements=0'
     } >"${SYSTEM_CONF_TMP}"
     chmod 0644 "${SYSTEM_CONF_TMP}"
     mv -f "${SYSTEM_CONF_TMP}" "${SYSTEM_CONF}"
     trap - EXIT HUP INT TERM
+fi
+
+# Default new/unconfigured installations to Simplified Chinese. Preserve any
+# explicit user language (including English/Traditional Chinese) on upgrades.
+if ! grep -q '^system\.language=' "${SYSTEM_CONF}"; then
+    printf '\nsystem.language=zh_CN\n' >>"${SYSTEM_CONF}"
 fi
 
 # Existing /storage volumes predate ee_ssh.enabled.  Add the missing key once

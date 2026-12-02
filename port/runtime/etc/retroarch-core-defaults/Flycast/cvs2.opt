@@ -1,0 +1,10 @@
+# Capcom vs. SNK 2 (cvs2 / GDL-0008): use the USA BIOS region.
+# Keep the Flycast performance defaults when loading these per-game options.
+reicast_internal_resolution = "640x480"
+reicast_threaded_rendering = "enabled"
+reicast_synchronous_rendering = "disabled"
+reicast_delay_frame_swapping = "disabled"
+reicast_frame_skipping = "disabled"
+reicast_alpha_sorting = "per-triangle (normal)"
+reicast_anisotropic_filtering = "4"
+reicast_region = "USA"

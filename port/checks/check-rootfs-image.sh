@@ -73,6 +73,22 @@ python3 "${SCRIPT_DIR}/checks/check-ext4-resize.py" "${RAW_IMAGE}"
 
 debugfs -R "rdump /opt/emuelec ${IMAGE_DUMP_ROOT}" "${RAW_IMAGE}" >/dev/null 2>&1
 IMAGE_RUNTIME="${IMAGE_DUMP_ROOT}/emuelec"
+# Reject retired optional download components, including broken symlinks.
+for retired in bin/histb-fetch bin/histb-openlist bin/batocera-store \
+               etc/histb-store.conf etc/histb-store.conf.example; do
+  if [[ -e "${IMAGE_RUNTIME}/${retired}" || -L "${IMAGE_RUNTIME}/${retired}" ]]; then
+    echo "retired download component in rootfs: ${retired}" >&2
+    exit 1
+  fi
+done
+for retired in /usr/bin/batocera/batocera-store /usr/bin/batocera-store \
+               /emuelec/scripts/batocera/batocera-store; do
+  retired_stat=$(debugfs -R "stat ${retired}" "${RAW_IMAGE}" 2>/dev/null)
+  if [[ "${retired_stat}" == *"Inode:"* ]]; then
+    echo "retired download backend in rootfs: ${retired}" >&2
+    exit 1
+  fi
+done
 "${SCRIPT_DIR}/checks/check-ppsspp.sh" "${IMAGE_RUNTIME}"
 [[ -x "${IMAGE_RUNTIME}/bin/emulationstation" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/retroarch" ]]
@@ -88,6 +104,16 @@ grep -qx "abi=${HISTB_ABI_LABEL}" "${IMAGE_RUNTIME}/BUILD-INFO"
 grep -aFq 'HISTB_GAMECONTROLLERDB' "${IMAGE_RUNTIME}/bin/emulationstation"
 grep -aFq 'SDL controller mappings from' "${IMAGE_RUNTIME}/bin/emulationstation"
 [[ -f "${IMAGE_RUNTIME}/share/licenses/SDL_GameControllerDB/LICENSE" ]]
+# libcurl's compiled-in CA path lives in the writable state tree, so the image
+# must carry a bundle for histb-storage-init to install on first boot.
+[[ -f "${IMAGE_RUNTIME}/share/certs/cacert.pem" ]] || {
+  echo "rootfs is missing the CA bundle for libcurl HTTPS" >&2
+  exit 1
+}
+grep -aq "BEGIN CERTIFICATE" "${IMAGE_RUNTIME}/share/certs/cacert.pem" || {
+  echo "CA bundle in rootfs holds no certificates" >&2
+  exit 1
+}
 for theme_system in ${HISTB_THEME_SYSTEMS}; do
   for theme_asset in "assets/logos2/${theme_system}.png" \
                      "assets/arts/${theme_system}.jpg"; do
@@ -261,9 +287,17 @@ fi
 for helper in histb-emuelec-stop histb-emuelec-supervisor \
   histb-manual-smoke histb-preflight histb-release-rollback histb-run-retroarch \
   histb-storage-init histb-storage-guard histb-tf-storage histb-tf-core-select \
-  histb-ssh; do
+  histb-ssh histb-samba batocera-info batocera-version; do
   dump_and_compare "/usr/bin/${helper}" \
     "${SCRIPT_DIR}/rootfs-overlay/usr/bin/${helper}"
+done
+dump_and_compare /etc/init.d/S94histb-samba \
+  "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S94histb-samba"
+for program in sbin/smbd sbin/nmbd bin/smbpasswd bin/testparm; do
+  [[ -x "${IMAGE_RUNTIME}/${program}" ]] || {
+    echo "missing Samba payload: ${program}" >&2; exit 1;
+  }
+  "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${IMAGE_RUNTIME}/${program}"
 done
 # The ENABLE SSH switch runs `histb-ssh enable|disable`, and S82dropbear asks the
 # same backend whether boot-time start is allowed.  EmulationStation decides to

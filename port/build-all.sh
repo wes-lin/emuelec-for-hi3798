@@ -48,6 +48,9 @@ echo "[5/19] Dropbear SSH (clean)"
 echo "[6/19] wpa_supplicant/wpa_cli (clean, static libnl)"
 "${SCRIPT_DIR}/components/build-wpa-supplicant.sh"
 
+echo "Samba SMB2/SMB3 file-sharing server"
+"${SCRIPT_DIR}/components/build-samba.sh"
+
 echo "[7/19] alsa-lib (only when the target vendor tree ships none)"
 if [[ "${HISTB_SKIP_ALSA:-0}" = 1 ]]; then
   echo "    skipped: HISTB_SKIP_ALSA=1"
@@ -83,6 +86,7 @@ else
 fi
 
 echo "[14/19] Runtime staging and configuration tests"
+python3 "${SCRIPT_DIR}/tests/test-runtime-retired-components.py"
 python3 "${SCRIPT_DIR}/tests/test-ppsspp-launcher.py"
 "${SCRIPT_DIR}/tests/test-runtime-exec.sh"
 "${SCRIPT_DIR}/tests/test-es-systems-upgrade.sh"
@@ -93,6 +97,9 @@ python3 "${SCRIPT_DIR}/tests/test-ppsspp-launcher.py"
 "${SCRIPT_DIR}/tests/test-kernel-612-config.sh"
 "${SCRIPT_DIR}/tests/test-wifi-backend.sh"
 "${SCRIPT_DIR}/tests/test-ssh-backend.sh"
+python3 "${SCRIPT_DIR}/tests/test-samba-backend.py"
+python3 "${SCRIPT_DIR}/tests/test-es-languages.py"
+python3 "${SCRIPT_DIR}/tests/test-es-restart.py"
 "${SCRIPT_DIR}/tests/test-display-mode.sh"
 "${SCRIPT_DIR}/tests/test-retroarch-settings.sh"
 "${SCRIPT_DIR}/stage-runtime.sh"

@@ -38,6 +38,18 @@ echo 'histb-emuelec-storage-v1' >"${STORAGE_ROOT}/.histb-emuelec-storage-v1.new"
 mv -f "${STORAGE_ROOT}/.histb-emuelec-storage-v1.new" \
     "${STORAGE_ROOT}/.histb-emuelec-storage-v1"
 
+# libcurl is built with --with-ca-bundle=/storage/ee/config/cacert.pem, so HTTPS
+# fails with CURLE_SSL_CACERT_BADFILE (77) until this file exists.  Ship it here
+# rather than in the read-only rootfs because the configured path lives in the
+# writable state tree; an existing file is left alone so a user can replace it.
+CA_BUNDLE="${STORAGE_ROOT}/ee/config/cacert.pem"
+CA_SOURCE=/opt/emuelec/share/certs/cacert.pem
+if [ ! -f "${CA_BUNDLE}" ] && [ -f "${CA_SOURCE}" ]; then
+    install -m 0644 "${CA_SOURCE}" "${CA_BUNDLE}.new" &&
+        mv -f "${CA_BUNDLE}.new" "${CA_BUNDLE}" &&
+        echo "installed CA bundle: ${CA_BUNDLE}"
+fi
+
 if [ "${ENABLE}" = --enable ]; then
     touch "${STORAGE_ROOT}/ee/enable-autostart"
     rm -f "${STORAGE_ROOT}/ee/disable-autostart"

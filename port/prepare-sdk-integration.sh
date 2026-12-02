@@ -282,6 +282,7 @@ for required in \
   rootfs-overlay/etc/init.d/S81histb-network \
   rootfs-overlay/etc/init.d/S82dropbear \
   rootfs-overlay/etc/init.d/S93histb-wifi \
+  rootfs-overlay/etc/init.d/S94histb-time \
   rootfs-overlay/etc/init.d/S91histb-tf-storage \
   rootfs-overlay/etc/init.d/S95emuelec \
   rootfs-overlay/usr/sbin/histb-resize-root \
@@ -291,9 +292,12 @@ for required in \
   rootfs-overlay/usr/bin/histb-emuelec-stop \
   rootfs-overlay/usr/bin/histb-storage-init \
   rootfs-overlay/usr/bin/histb-storage-guard \
+  rootfs-overlay/usr/bin/histb-time-sync \
   rootfs-overlay/usr/bin/histb-tf-storage \
   rootfs-overlay/usr/bin/histb-tf-core-select \
   rootfs-overlay/usr/bin/histb-ssh \
+  rootfs-overlay/usr/bin/batocera-info \
+  rootfs-overlay/usr/bin/batocera-version \
   rootfs-overlay/usr/bin/batocera-wifi \
   rootfs-overlay/usr/bin/batocera-config \
   rootfs-overlay/emuelec/scripts/emuelec-utils \

@@ -16,6 +16,7 @@
 | `prepare-sdk-integration.sh`             | 安装 SDK 配置、补丁及 rootfs overlay                                          |
 | `stage-runtime.sh`                       | 暂存运行时、配置、主题和授权材料                                              |
 | `components/`                            | ALSA、Dropbear、wpa_supplicant、SDL2、RetroArch、核心、ES、EGL 诊断程序编译 |
+| `certs/`                                 | 随镜像发布的 CA 根证书，供 libcurl 的 HTTPS 校验使用                          |
 | `kernel-612/`                            | 6.12 内核编译和模块暂存（含 `rtl8xxxu.ko` 与固件）                            |
 | `integration/`                           | rootbox 的 SSH / wpa_supplicant 安装、root 账户和元数据规范化                 |
 | `images/`                                | ext4 规范化、Android sparse 转换/拆分及整盘组装                               |
@@ -35,6 +36,10 @@ HISTB_TARGET=mv200 HISTB_KERNEL_SERIES=6.12 ./port/packaging/package-images.sh
 已有的 `HISTB_WORK_ROOT`、`HISTB_SDK_ROOT`、`HISTB_KERNEL_SERIES` 等环境设置
 仍需与工作区匹配。EGL 构建默认生成 GLES1、GLES2 两个诊断程序，也可单独
 指定 `gles1` 或 `gles2`。产物名称和设备上的诊断入口保持一致。
+
+`components/build-emulationstation-upstream-head.sh` 是可选的新版本前端构建入口。
+默认构建仍使用 `build-emulationstation.sh`（`2afe6efe`）。两者写入相同的
+运行时暂存目录，不应并行执行。
 
 旧的平铺路径已迁到对应目录，不保留重复包装脚本。未接入构建、打包及设备
 诊断的 `egl-texture-smoke` 实验程序已删除。镜像工具用法见

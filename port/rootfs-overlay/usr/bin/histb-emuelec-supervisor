@@ -107,6 +107,10 @@ terminate_frontend()
 }
 trap terminate_frontend HUP INT TERM
 
+# Only an explicit restart marker may relaunch; crashes/plain quit still stop.
+# Discard a stale marker before the first launch, never after a child exits.
+rm -f /tmp/restart.please
+while :; do
 echo "Starting HiSTB EmuELEC from ${RUNTIME_ROOT}"
 HISTB_EE_ROOT=${RUNTIME_ROOT} HISTB_STORAGE_ROOT=${STORAGE_ROOT} \
     "${RUNTIME_ROOT}/bin/run-emulationstation.sh" &
@@ -137,6 +141,13 @@ fi
 wait "${frontend_pid}"
 status=$?
 frontend_pid=
-rm -f "${PID_FILE}"
 echo "HiSTB EmuELEC exited with status ${status}"
+if [ "${status}" = 0 ] && [ -f /tmp/restart.please ]; then
+    rm -f /tmp/restart.please
+    echo "HiSTB frontend restart requested; relaunching"
+    sleep 1
+    continue
+fi
+rm -f "${PID_FILE}"
 exit "${status}"
+done

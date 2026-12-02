@@ -115,6 +115,11 @@ install -m 0755 \
   "${OVERLAY}/bin/histb-egl-gles1-smoke" \
   "${RELEASE_STAGE}/bin/"
 cp -a "${OVERLAY}/bin/resources" "${RELEASE_STAGE}/bin/"
+mkdir -p "${RELEASE_STAGE}/sbin"
+install -m 0755 "${OVERLAY}/sbin/smbd" "${OVERLAY}/sbin/nmbd" "${RELEASE_STAGE}/sbin/"
+install -m 0755 "${OVERLAY}/bin/smbpasswd" "${OVERLAY}/bin/testparm" "${RELEASE_STAGE}/bin/"
+cp -a "${OVERLAY}/lib/private" "${RELEASE_STAGE}/lib/"
+cp -a "${OVERLAY}/libexec" "${RELEASE_STAGE}/"
 if [[ "${HISTB_TARGET}" == mv200 ]]; then
   install -m 0755 "${OVERLAY}/bin/PPSSPPSDL" "${OVERLAY}/bin/histb-fb-alpha" \
     "${OVERLAY}/bin/run-ppsspp.sh" "${RELEASE_STAGE}/bin/"

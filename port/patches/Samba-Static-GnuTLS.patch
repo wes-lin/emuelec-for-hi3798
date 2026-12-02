@@ -1,0 +1,9 @@
+--- a/wscript_configure_system_gnutls
++++ b/wscript_configure_system_gnutls
+@@ -70,3 +70,6 @@
+                 lib='gnutls',
+                 msg='Checking for gnutls fips mode support')
+ del os.environ['GNUTLS_FORCE_FIPS_MODE']
++
++# HiSTB uses a private static GnuTLS; CHECK_FUNCS_IN resets LIB_GNUTLS.
++conf.env.LIB_GNUTLS = ['gnutls', 'hogweed', 'nettle', 'gmp', 'atomic', 'pthread']

@@ -237,6 +237,11 @@ patch -d "${ES_SRC}" -p1 < "${SCRIPT_DIR}/patches/EmulationStation-DTypeSymlink-
 # fix the fallback image is the generic EmulationStation logo.
 patch -d "${ES_SRC}" -p1 < "${SCRIPT_DIR}/patches/EmulationStation-DefaultSplashImage-HiSTB.patch"
 
+python3 "${SCRIPT_DIR}/components/patch-es-samba.py" "${ES_SRC}"
+python3 "${SCRIPT_DIR}/components/patch-es-languages.py" "${ES_SRC}"
+python3 "${SCRIPT_DIR}/components/patch-es-power.py" "${ES_SRC}"
+python3 "${SCRIPT_DIR}/components/apply-es-font.py" "${OVERLAY}" "${ES_SRC}"
+
 echo "[7/7] EmulationStation GLES1 / Mali-fbdev"
 ES_BUILD="${BUILD_BASE}/cmake-build"
 mkdir -p "${ES_BUILD}"
@@ -274,6 +279,8 @@ install -d "${OVERLAY}/bin" "${OVERLAY}/lib"
 install -m 0755 "${ES_SRC}/emulationstation" "${OVERLAY}/bin/emulationstation"
 rm -rf -- "${OVERLAY}/bin/resources"
 cp -a "${ES_SRC}/resources" "${OVERLAY}/bin/resources"
+python3 "${SCRIPT_DIR}/components/stage-es-languages.py" "${ES_SRC}" "${OVERLAY}"
+python3 "${SCRIPT_DIR}/components/apply-es-font.py" "${OVERLAY}"
 
 for pattern in 'libogg.so*' 'libvorbis.so*' 'libvorbisenc.so*' 'libvorbisfile.so*' \
                'libSDL2_mixer*.so*' 'libfreeimage*.so*' 'libcurl.so*'; do

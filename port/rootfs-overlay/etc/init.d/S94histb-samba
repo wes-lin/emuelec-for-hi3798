@@ -1,0 +1,8 @@
+#!/bin/sh
+# Missing payload/account must not prevent the console reaching its frontend.
+case "${1:-start}" in
+    start) /usr/bin/histb-samba boot || echo 'HiSTB Samba not started' >&2 ;;
+    stop) /usr/bin/histb-samba disable ;;
+    restart) /usr/bin/histb-samba disable && /usr/bin/histb-samba boot ;;
+    *) echo "usage: $0 {start|stop|restart}" >&2; exit 2 ;;
+esac

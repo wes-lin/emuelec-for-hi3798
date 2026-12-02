@@ -1,0 +1,209 @@
+#!/bin/sh
+# Samba service control. SystemConf owns ee_samba.enabled; this backend does
+# not rewrite emuelec.conf. No guest access and no system-root share.
+set -u
+STORAGE_ROOT=${HISTB_STORAGE_ROOT:-/storage}
+CONFIG_FILE="${STORAGE_ROOT}/.config/emuelec/configs/emuelec.conf"
+SAMBA_ROOT="${STORAGE_ROOT}/ee/samba"
+RUNTIME_ROOT=${HISTB_EE_ROOT:-/opt/emuelec}
+RUN_ROOT=/var/run/histb-samba
+PROC_TCP=/proc/net/tcp
+PROC_UDP=/proc/net/udp
+NMBD="${RUNTIME_ROOT}/sbin/nmbd"
+SMBD="${RUNTIME_ROOT}/sbin/smbd"
+SMBPASSWD="${RUNTIME_ROOT}/bin/smbpasswd"
+TESTPARM="${RUNTIME_ROOT}/bin/testparm"
+DEFAULTS=/etc/default/histb-samba
+[ ! -r "${DEFAULTS}" ] || . "${DEFAULTS}"
+: "${HISTB_ENABLE_SAMBA:=1}"
+export LD_LIBRARY_PATH="${RUNTIME_ROOT}/lib:${RUNTIME_ROOT}/lib/private:/usr/lib64:/lib64${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+case "${STORAGE_ROOT}" in /|''|*[!a-zA-Z0-9_./-]*) echo 'unsafe storage root' >&2; exit 1 ;; /*) ;; *) exit 1 ;; esac
+config_enabled() {
+    [ -f "${CONFIG_FILE}" ] || return 1
+    awk -F= '$0 !~ /^[#;]/ && $1 == "ee_samba.enabled" {value=$2} END {exit value == "1" ? 0 : 1}' "${CONFIG_FILE}"
+}
+running() {
+    daemon=${1:-smbd}
+    [ -s "${RUN_ROOT}/${daemon}.pid" ] || return 1
+    pid=$(cat "${RUN_ROOT}/${daemon}.pid" 2>/dev/null) || return 1
+    case "${pid}" in ''|*[!0-9]*) return 1 ;; esac
+    # Reject stale PID files pointing at an unrelated process.
+    [ -r "/proc/${pid}/comm" ] || return 1
+    [ "$(cat "/proc/${pid}/comm")" = "${daemon}" ] || return 1
+    kill -0 "${pid}" 2>/dev/null
+}
+listening() {
+    awk 'NR>1 && $4=="0A" {split($2,p,":"); if(p[2]=="01BD") found=1} END {exit found?0:1}' "${PROC_TCP}"
+}
+netbios_ready() {
+    running nmbd || return 1
+    awk 'NR>1 {split($2,p,":"); if(p[2]=="0089") nbns=1; if(p[2]=="008A") dgm=1} END {exit (nbns && dgm)?0:1}' "${PROC_UDP}"
+}
+start_netbios() {
+    if ! running nmbd; then
+        "${NMBD}" -D -s "${RUN_ROOT}/smb.conf" -l "${SAMBA_ROOT}" || return 1
+        sleep 1
+    fi
+    attempt=0
+    while [ "${attempt}" -lt 5 ]; do
+        netbios_ready && return 0
+        attempt=$((attempt+1)); sleep 1
+    done
+    echo 'NetBIOS failed to listen on UDP 137/138' >&2
+    return 1
+}
+prepare() {
+    [ -x "${SMBD}" ] && [ -x "${NMBD}" ] && [ -x "${TESTPARM}" ] || { echo 'Samba payload is missing' >&2; return 1; }
+    mkdir -p "${SAMBA_ROOT}/private" "${SAMBA_ROOT}/state" "${SAMBA_ROOT}/cache" "${RUN_ROOT}" || return 1
+    chmod 0700 "${SAMBA_ROOT}/private"
+    chmod 0755 "${RUN_ROOT}"
+    # Configuration is generated atomically; directories are not exposed via
+    # symlinks outside the share, and printers/usershares/SMB1 are disabled.
+    cat >"${RUN_ROOT}/smb.conf.new" <<EOF
+[global]
+    workgroup = WORKGROUP
+    netbios name = EMUELEC
+    server string = HiSTB EmuELEC
+    server role = standalone server
+    security = user
+    passdb backend = smbpasswd:${SAMBA_ROOT}/private/smbpasswd
+    map to guest = Never
+    server min protocol = SMB2_02
+    smb ports = 445
+    disable netbios = no
+    local master = no
+    preferred master = no
+    domain master = no
+    wins support = no
+    load printers = no
+    printing = bsd
+    printcap name = /dev/null
+    disable spoolss = yes
+    usershare max shares = 0
+    unix extensions = no
+    wide links = no
+    follow symlinks = no
+    pid directory = ${RUN_ROOT}
+    lock directory = ${RUN_ROOT}
+    ncalrpc dir = ${RUN_ROOT}/ncalrpc
+    nmbd:socket dir = ${RUN_ROOT}/nmbd
+    state directory = ${SAMBA_ROOT}/state
+    cache directory = ${SAMBA_ROOT}/cache
+    private dir = ${SAMBA_ROOT}/private
+    log file = ${SAMBA_ROOT}/log.smbd
+    max log size = 256
+    valid users = root
+    read only = no
+    create mask = 0644
+    directory mask = 0755
+
+[roms]
+    path = ${STORAGE_ROOT}/roms
+    comment = Games and BIOS
+    browseable = yes
+
+[savefiles]
+    path = ${STORAGE_ROOT}/savefiles
+    browseable = yes
+
+[savestates]
+    path = ${STORAGE_ROOT}/savestates
+    browseable = yes
+
+[screenshots]
+    path = ${STORAGE_ROOT}/screenshots
+    browseable = yes
+EOF
+    "${TESTPARM}" -s "${RUN_ROOT}/smb.conf.new" >/dev/null || return 1
+    mv -f "${RUN_ROOT}/smb.conf.new" "${RUN_ROOT}/smb.conf"
+}
+start_service() {
+    [ "${HISTB_ENABLE_SAMBA}" = 1 ] || { echo 'Samba blocked by board policy' >&2; return 1; }
+    if running; then
+        if listening; then
+            prepare || return 1
+            start_netbios
+            return $?
+        fi
+        echo 'Samba process exists but TCP 445 is not listening; stop it before retrying' >&2
+        return 1
+    fi
+    prepare || return 1
+    [ -s "${SAMBA_ROOT}/private/smbpasswd" ] || {
+        echo 'Samba account missing: run histb-samba password (root password for SMB)' >&2
+        return 1
+    }
+    # Samba needs an unprivileged guest identity internally even with guest
+    # authentication disabled. The HiSTB base rootbox ships only root and stb.
+    if ! awk -F: '$1=="nobody" {found=1} END {exit !found}' /etc/passwd; then
+        if awk -F: '$3==65534 {found=1} END {exit !found}' /etc/passwd; then
+            echo 'UID 65534 is already allocated; cannot provision nobody safely' >&2
+            return 1
+        fi
+        if ! awk -F: '$1=="nogroup" {found=1} END {exit !found}' /etc/group; then
+            printf 'nogroup:x:65534:\n' >>/etc/group || return 1
+        fi
+        printf 'nobody:*:65534:65534:Samba unprivileged identity:/nonexistent:/bin/false\n' >>/etc/passwd || return 1
+    fi
+    "${SMBD}" -D -s "${RUN_ROOT}/smb.conf" -l "${SAMBA_ROOT}" || return 1
+    attempt=0
+    while [ "${attempt}" -lt 5 ]; do
+        if running && listening; then
+            if start_netbios; then return 0; fi
+            stop_service
+            return 1
+        fi
+        attempt=$((attempt+1)); sleep 1
+    done
+    echo 'Samba failed to listen on TCP 445' >&2
+    return 1
+}
+stop_service() {
+    if running nmbd; then
+        kill -TERM "${pid}" || return 1
+        attempt=0
+        while running nmbd && [ "${attempt}" -lt 5 ]; do
+            attempt=$((attempt+1)); sleep 1
+        done
+        ! running nmbd || return 1
+    fi
+    if running; then
+        # Samba handles termination of its children itself.
+        kill -TERM "${pid}" || return 1
+        attempt=0
+        while running && [ "${attempt}" -lt 5 ]; do
+            attempt=$((attempt+1)); sleep 1
+        done
+        ! running || return 1
+    fi
+    # Named-pipe helpers are spawned on demand for Windows share enumeration.
+    # Stop only the daemon identified by our private PID directory.
+    if [ -s "${RUN_ROOT}/samba-dcerpcd.pid" ]; then
+        rpc_pid=$(cat "${RUN_ROOT}/samba-dcerpcd.pid")
+        case "${rpc_pid}" in ''|*[!0-9]*) return 1 ;; esac
+        if [ -r "/proc/${rpc_pid}/comm" ] &&
+           [ "$(cat "/proc/${rpc_pid}/comm")" = samba-dcerpcd ]; then
+            kill -TERM "${rpc_pid}" 2>/dev/null || true
+        fi
+    fi
+    return 0
+}
+case "${1:-}" in
+    enable) start_service ;;
+    disable) stop_service ;;
+    boot) if config_enabled; then start_service; fi ;;
+    status)
+        if running && listening && netbios_ready; then
+            printf 'state=enabled\nnetbios_name=EMUELEC\nnetbios=enabled\n'
+        else
+            echo 'state=disabled'; exit 1
+        fi
+        ;;
+    password)
+        prepare || exit 1
+        # Interactive input only: do not put passwords in argv/config/logs.
+        umask 077
+        exec "${SMBPASSWD}" -c "${RUN_ROOT}/smb.conf" -a root
+        ;;
+    *) echo 'usage: histb-samba {enable|disable|boot|status|password}' >&2; exit 2 ;;
+esac

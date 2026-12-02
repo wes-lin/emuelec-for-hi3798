@@ -1,0 +1,151 @@
+#!/bin/sh
+#
+# histb-time-sync - set the wall clock from a network time source at boot.
+#
+# The board has no RTC battery-backed clock that survives a power cut, so the
+# kernel starts at the epoch (1970).  That breaks every TLS handshake: every
+# certificate looks "not yet valid" and downloads fail with
+# CURLE_PEER_FAILED_VERIFICATION (60) even when the CA bundle is correct.
+#
+# Sources are tried in order and the first successful one wins.  A source that
+# is unreachable is not an error: the caller keeps the previous behaviour of
+# running with an unset clock and simply logs why.
+#
+# Usage:
+#   histb-time-sync              sync once, honouring the configured source list
+#   histb-time-sync --print      show the current state without setting anything
+#
+# Every settable knob is read from /etc/default/histb-time (see that file for the
+# override names) so a board image can point at a local server.
+
+set -u
+
+DEFAULTS=/etc/default/histb-time
+LOG_TAG=histb-time-sync
+
+log()
+{
+    echo "${LOG_TAG}: $*"
+    if [ -w /dev/ttyS000 ]; then
+        echo "${LOG_TAG}: $*" >/dev/ttyS000 2>/dev/null || true
+    fi
+}
+
+# Read the board configuration first, then fill in whatever it left unset.
+# Doing it the other way round makes every : "${...:=...}" in the file a no-op,
+# because the variable is already set by the time the file is sourced.
+if [ -r "${DEFAULTS}" ]; then
+    # shellcheck disable=SC1090
+    . "${DEFAULTS}"
+fi
+
+: "${HISTB_NTP_ENABLE:=1}"
+: "${HISTB_NTP_SOURCES:=ntp.aliyun.com time.cloudflare.com pool.ntp.org}"
+: "${HISTB_TZ:=CST-8}"
+: "${HISTB_NTP_TIMEOUT:=8}"
+
+# Anything before 2020 is certainly wrong for a port whose images are built
+# now; treating it as "unset" keeps a partly working clock from looking fine.
+clock_is_sane()
+{
+    year=$(date -u +%Y 2>/dev/null) || return 1
+    case "${year}" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "${year}" -ge 2020 ] 2>/dev/null
+}
+
+apply_timezone()
+{
+    # The image ships no /usr/share/zoneinfo, so a POSIX TZ string is used
+    # instead of a zoneinfo name.  CST-8 is UTC+8; the sign is inverted from
+    # the UTC offset, which is a classic source of confusion here.
+    if [ -n "${HISTB_TZ}" ]; then
+        export TZ="${HISTB_TZ}"
+        if [ -w /etc ]; then
+            printf '%s\n' "${HISTB_TZ}" >/etc/TZ 2>/dev/null || true
+        fi
+    fi
+}
+
+# Queries one time source, bounded in time.
+#
+# busybox `ntpd -nq` is silent on success and exits 0.  On a box with no network
+# it does not fail fast: it waits for its own alarm before giving up, so each
+# source could cost many seconds.  Wrapping it in `timeout` caps that, and the
+# DNS precheck lets an offline box stop before any of it.
+query_source()
+{
+    host=$1
+
+    if ! command -v ntpd >/dev/null 2>&1; then
+        return 127
+    fi
+
+    # BusyBox has no `getent`; nslookup is the portable resolver here.  When the
+    # name does not resolve the box has no DNS, so trying the remaining sources
+    # is pointless - return 2 to tell the caller to stop early.
+    if ! nslookup "${host}" >/dev/null 2>&1; then
+        return 2
+    fi
+
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -t "${HISTB_NTP_TIMEOUT}" ntpd -nq -p "${host}" >/dev/null 2>&1
+        return $?
+    fi
+
+    ntpd -nq -p "${host}" >/dev/null 2>&1
+    return $?
+}
+
+if [ "${1:-}" = "--print" ]; then
+    echo "utc:      $(date -u 2>/dev/null)"
+    echo "timezone: ${HISTB_TZ:-<unset>}"
+    echo "sane:     $(clock_is_sane && echo yes || echo no)"
+    echo "sources:  ${HISTB_NTP_SOURCES}"
+    exit 0
+fi
+
+if [ "${HISTB_NTP_ENABLE}" != "1" ]; then
+    log "disabled by ${DEFAULTS} (HISTB_NTP_ENABLE=0)"
+    apply_timezone
+    exit 0
+fi
+
+apply_timezone
+
+if clock_is_sane; then
+    log "clock already plausible ($(date -u '+%Y-%m-%d %H:%M:%S') UTC), no sync needed"
+    exit 0
+fi
+
+if ! command -v ntpd >/dev/null 2>&1; then
+    log "ntpd is missing; leaving the clock at $(date -u 2>/dev/null)"
+    exit 0
+fi
+
+for host in ${HISTB_NTP_SOURCES}; do
+    log "querying ${host}"
+
+    # Capture the status directly: inside an `if` the shell reports the test's
+    # own result, not the function's, so ${?} would always read 0 here.
+    query_source "${host}"
+    rc=$?
+
+    if [ "${rc}" = "0" ]; then
+        # ntpd reports success only when it actually stepped the clock.
+        if clock_is_sane; then
+            log "clock set from ${host}: $(date -u '+%Y-%m-%d %H:%M:%S') UTC"
+            exit 0
+        fi
+        log "${host} accepted but the clock is still implausible"
+    elif [ "${rc}" = "2" ]; then
+        log "no DNS; the box has no network, stopping the sync"
+        exit 0
+    else
+        log "${host} did not answer"
+    fi
+done
+
+log "no usable time source; HTTPS downloads will fail until the clock is set"
+exit 0
