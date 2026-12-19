@@ -344,7 +344,7 @@ patch -d "${PCSX_SOURCE}" -p1 --forward --batch \
   export ASFLAGS="${HISTB_ARCH_FLAGS}" LDFLAGS="${COMMON_LDFLAGS}"
   make -C "${PCSX_SOURCE}" -f Makefile.libretro -j"${JOBS}" \
     platform="$(core_platform pcsx-rearmed)" "${LIBRETRO_ARCH_ARGS[@]}" GIT_VERSION="${PCSX_COMMIT}" \
-    DYNAREC=ari64 BUILTIN_GPU=peops HAVE_CHD=0 WANT_ZLIB=1 \
+    DYNAREC=ari64 BUILTIN_GPU=peops HAVE_CHD=1 WANT_ZLIB=1 \
     HAVE_PHYSICAL_CDROM=0 \
     CC="${CC}" CXX="${CXX}" CC_AS="${CC}" AR="${AR}" AS="${AS}" LD="${CC}"
 )
@@ -395,6 +395,28 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   )
   stage_core "${NAOMI_AUDIO_SOURCE}/flycast_libretro.so" flycast_naomi_libretro.so
   stage_licenses flycast_naomi "${NAOMI_AUDIO_SOURCE}"
+
+  N64_COMMIT=df52ac47ba39cc9708ce493cd046950d8a51c886
+  N64_SOURCE="$(prepare_source parallel-n64 \
+    "${HISTB_WORK_ROOT}/cache/sources/parallel-n64-${N64_COMMIT}.tar.gz" \
+    75a59e66cd57ddf0de2c0e94e825501ef6e7110981c007beb08c57ac5a705dcf \
+    "parallel-n64-${N64_COMMIT}")"
+  patch -d "${N64_SOURCE}" -p1 --forward --batch --fuzz=0 \
+    < "${SCRIPT_DIR}/patches/parallel-n64-HiSTB-GLES2.patch"
+  # The vendor GLES2 headers advertise extensions without declaring GLdouble.
+  printf 'typedef double GLdouble;\n' > "${N64_SOURCE}/histb-gles2.h"
+  (
+    export CFLAGS="${HISTB_ARCH_FLAGS} -fPIC --sysroot=${HISTB_SYSROOT} -I${HISTB_VENDOR_INCLUDE}"
+    export CXXFLAGS="${CFLAGS}" LDFLAGS="${COMMON_LDFLAGS}"
+    make -C "${N64_SOURCE}" -j"${JOBS}" platform=unix ARCH=aarch64 WITH_DYNAREC=aarch64 \
+      FORCE_GLES=1 HAVE_RICE=1 HAVE_GLN64=1 HAVE_GLIDE64=1 HAVE_GLIDEN64=0 \
+      HAVE_THR_AL=1 HAVE_PARALLEL=0 HAVE_PARALLEL_RSP=0 GIT_VERSION="${N64_COMMIT:0:8}" \
+      CPPFLAGS="-include ${N64_SOURCE}/histb-gles2.h" \
+      CC="${CC}" CXX="${CXX}" CC_AS="${CC}" AR="${AR}" LD="${CXX}"
+  )
+  stage_core "${N64_SOURCE}/parallel_n64_libretro.so" parallel_n64_libretro.so
+  stage_licenses parallel_n64 "${N64_SOURCE}"
+  install -m 0644 "${N64_SOURCE}/mupen64plus-core/LICENSES" "${LICENSE_ROOT}/parallel_n64/LICENSES"
 fi
 
 

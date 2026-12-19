@@ -10,6 +10,10 @@ set -u
 : "${HISTB_TF_CORE_MODE:=auto}"
 
 TEST_ROOT=${HISTB_TF_TEST_ROOT:-}
+# Keep the target path fixed for the stock ES systems, but let tests use an
+# isolated root for filesystem operations without changing that contract.
+STABLE_MOUNT=/media/emuelec-tf
+MOUNT_PATH=${TEST_ROOT}${STABLE_MOUNT}
 if [ -n "${TEST_ROOT}" ]; then
     SYS_CLASS_BLOCK=${TEST_ROOT}/sys/class/block
     SYS_DEV_BLOCK=${TEST_ROOT}/sys/dev/block
@@ -42,13 +46,12 @@ clear_state()
     rm -f "${STATE_FILE}"
 }
 
-safe_mount_path()
+validate_mount_path()
 {
-    case "${HISTB_TF_MOUNT}" in
-        /media/*|/mnt/*) return 0 ;;
-        "${TEST_ROOT}"/media/*) [ -n "${TEST_ROOT}" ] && return 0 ;;
-        *) log_message "TF card disabled: unsafe mount path ${HISTB_TF_MOUNT}"; return 1 ;;
-    esac
+    [ "${HISTB_TF_MOUNT}" = "${STABLE_MOUNT}" ] || {
+        log_message "TF card disabled: HISTB_TF_MOUNT must be ${STABLE_MOUNT} for the stock EmulationStation configuration (got ${HISTB_TF_MOUNT})" >&2
+        return 1
+    }
 }
 
 root_mmc_parent()
@@ -131,8 +134,8 @@ write_state()
         printf 'mounted=1\n'
         printf 'device=%s\n' "${device}"
         printf 'fstype=%s\n' "${fstype}"
-        printf 'mount=%s\n' "${HISTB_TF_MOUNT}"
-        printf 'card_root=%s/%s\n' "${HISTB_TF_MOUNT}" "${CARD_DIR}"
+        printf 'mount=%s\n' "${MOUNT_PATH}"
+        printf 'card_root=%s/%s\n' "${MOUNT_PATH}" "${CARD_DIR}"
         printf 'core_mode=%s\n' "${mode}"
     } >"${temp}"
     mv -f "${temp}" "${STATE_FILE}"
@@ -145,7 +148,7 @@ start_card()
         log_message "TF card support disabled by configuration"
         return 0
     }
-    safe_mount_path || return 1
+    validate_mount_path || return 1
     command -v blkid >/dev/null 2>&1 || {
         log_message "TF card not mounted: blkid is unavailable"
         return 1
@@ -162,9 +165,9 @@ start_card()
         return 1
     }
 
-    mkdir -p "${HISTB_TF_MOUNT}"
-    if mountpoint -q "${HISTB_TF_MOUNT}"; then
-        mounted_source=$(awk -v target="${HISTB_TF_MOUNT}" '$2 == target { print $1; exit }' "${PROC_MOUNTS}")
+    mkdir -p "${MOUNT_PATH}" || return 1
+    if mountpoint -q "${MOUNT_PATH}"; then
+        mounted_source=$(awk -v target="${MOUNT_PATH}" '$2 == target { print $1; exit }' "${PROC_MOUNTS}")
         [ "${mounted_source}" = "${device}" ] || {
             log_message "TF card not mounted: stable path is already used by ${mounted_source}"
             return 1
@@ -181,7 +184,7 @@ start_card()
                 options=rw,nodev,nosuid,noatime,noexec,fmask=0022,dmask=0022
                 ;;
         esac
-        if ! mount -t "${fstype}" -o "${options}" "${device}" "${HISTB_TF_MOUNT}"; then
+        if ! mount -t "${fstype}" -o "${options}" "${device}" "${MOUNT_PATH}"; then
             log_message "TF card not mounted: ${fstype} mount failed for ${device}"
             return 1
         fi
@@ -205,21 +208,22 @@ start_card()
 
     uuid=$(blkid_value UUID "${device}")
     label=$(blkid_value LABEL "${device}")
-    if [ -d "${HISTB_TF_MOUNT}/${CARD_DIR}" ]; then
+    if [ -d "${MOUNT_PATH}/${CARD_DIR}" ]; then
         layout=ready
     else
         layout="missing ${CARD_DIR}/ directory"
     fi
-    log_message "TF card mounted: device=${device} uuid=${uuid:-none} label=${label:-none} fs=${fstype} path=${HISTB_TF_MOUNT} core_mode=${selected_mode} layout=${layout}"
+    log_message "TF card mounted: device=${device} uuid=${uuid:-none} label=${label:-none} fs=${fstype} path=${MOUNT_PATH} core_mode=${selected_mode} layout=${layout}"
     return 0
 }
 
 stop_card()
 {
+    validate_mount_path || return 1
     clear_state
-    if mountpoint -q "${HISTB_TF_MOUNT}"; then
-        if ! umount "${HISTB_TF_MOUNT}"; then
-            log_message "TF card is busy; leaving ${HISTB_TF_MOUNT} mounted"
+    if mountpoint -q "${MOUNT_PATH}"; then
+        if ! umount "${MOUNT_PATH}"; then
+            log_message "TF card is busy; leaving ${MOUNT_PATH} mounted"
             return 1
         fi
     fi
@@ -228,7 +232,8 @@ stop_card()
 
 status_card()
 {
-    if [ -r "${STATE_FILE}" ] && mountpoint -q "${HISTB_TF_MOUNT}"; then
+    validate_mount_path || return 1
+    if [ -r "${STATE_FILE}" ] && mountpoint -q "${MOUNT_PATH}"; then
         cat "${STATE_FILE}"
         return 0
     fi

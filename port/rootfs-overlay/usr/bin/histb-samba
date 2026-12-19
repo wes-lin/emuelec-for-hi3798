@@ -16,6 +16,15 @@ TESTPARM="${RUNTIME_ROOT}/bin/testparm"
 DEFAULTS=/etc/default/histb-samba
 [ ! -r "${DEFAULTS}" ] || . "${DEFAULTS}"
 : "${HISTB_ENABLE_SAMBA:=1}"
+# Optional pre-seeded NT hash for the root SMB account, installed by the build
+# (rootfs-overlay/etc/samba/root-nt-hash).  Samba stores NT hashes, which are
+# derived from the cleartext password and cannot be computed from /etc/shadow.
+# When the player was given a custom HISTB_ROOT_PASSWORD_HASH at build time the
+# builder cannot know the cleartext, so that file is absent and the documented
+# interactive `histb-samba password` flow applies instead.  The hash makes a
+# fresh card usable without manual setup; it is not a second credential, it is
+# the same root password expressed in the only form Samba can consume.
+SAMBA_ROOT_HASH_FILE=/etc/samba/root-nt-hash
 export LD_LIBRARY_PATH="${RUNTIME_ROOT}/lib:${RUNTIME_ROOT}/lib/private:/usr/lib64:/lib64${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 case "${STORAGE_ROOT}" in /|''|*[!a-zA-Z0-9_./-]*) echo 'unsafe storage root' >&2; exit 1 ;; /*) ;; *) exit 1 ;; esac
 config_enabled() {
@@ -117,6 +126,47 @@ EOF
     "${TESTPARM}" -s "${RUN_ROOT}/smb.conf.new" >/dev/null || return 1
     mv -f "${RUN_ROOT}/smb.conf.new" "${RUN_ROOT}/smb.conf"
 }
+
+# seed_smbpasswd materialises the root SMB account from the build-time hash.
+# The file holds the NT hash (MD4 of the UTF-16LE password) of the *same* root
+# password the image already ships, so SMB and SSH share an initial credential.
+# Samba's smbpasswd format is a colon-separated record; it is
+# written in place so a fresh card needs no interactive step.  The first field
+# group of the legacy LanMan hash is left as the conventional 32 X's because
+# this backend never enables SMB1 (server min protocol = SMB2_02).
+seed_smbpasswd() {
+    [ -r "${SAMBA_ROOT_HASH_FILE}" ] || {
+        echo 'Samba account missing: run histb-samba password (root password for SMB)' >&2
+        return 1
+    }
+    nt_hash=$(cat "${SAMBA_ROOT_HASH_FILE}" 2>/dev/null)
+    case "${nt_hash}" in
+        ????????????????????????????????) ;;
+        *)
+            echo "Samba bootstrap hash is malformed: ${SAMBA_ROOT_HASH_FILE}" >&2
+            return 1
+            ;;
+    esac
+    case "${nt_hash}" in
+        *[!0-9A-Fa-f]*) echo 'Samba bootstrap hash must be hexadecimal' >&2; return 1 ;;
+    esac
+    mkdir -p "${SAMBA_ROOT}/private" || return 1
+    smbpasswd_tmp="${SAMBA_ROOT}/private/smbpasswd.seed.$$"
+    umask 077
+    # LCT is Samba's "last change time" for the account.  It MUST be a real
+    # timestamp: with LCT-0 Samba treats the password as expired and every
+    # logon fails with "The user's password must be changed before signing in",
+    # even though the hash itself is correct.  The build cannot know the first
+    # boot time, so stamp it with "now" on first seed; that is accurate by
+    # definition, because the account is being created at this instant.
+    lct=$(date +%s 2>/dev/null || echo 0)
+    case "${lct}" in ''|*[!0-9]*) lct=0 ;; esac
+    printf 'root:0:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX:%s:[U          ]:LCT-%08X:\n' \
+        "${nt_hash}" "${lct}" >"${smbpasswd_tmp}" || return 1
+    chmod 0600 "${smbpasswd_tmp}" || return 1
+    mv -f "${smbpasswd_tmp}" "${SAMBA_ROOT}/private/smbpasswd" || return 1
+    return 0
+}
 start_service() {
     [ "${HISTB_ENABLE_SAMBA}" = 1 ] || { echo 'Samba blocked by board policy' >&2; return 1; }
     if running; then
@@ -129,10 +179,7 @@ start_service() {
         return 1
     fi
     prepare || return 1
-    [ -s "${SAMBA_ROOT}/private/smbpasswd" ] || {
-        echo 'Samba account missing: run histb-samba password (root password for SMB)' >&2
-        return 1
-    }
+    [ -s "${SAMBA_ROOT}/private/smbpasswd" ] || seed_smbpasswd || return 1
     # Samba needs an unprivileged guest identity internally even with guest
     # authentication disabled. The HiSTB base rootbox ships only root and stb.
     if ! awk -F: '$1=="nobody" {found=1} END {exit !found}' /etc/passwd; then

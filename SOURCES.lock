@@ -30,6 +30,7 @@ SDL_GameControllerDB-af76f5b56a180aabf3553a8b2b1c0bb7022a3274.tar.gz|b3fd72a383b
 Alekfull-NX-9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f.tar.gz|a649ca0fe13529e911a7dc5d53c495811cdcb9fb036451da1ac0c11e776ecb7a|https://github.com/fagnerpc/Alekfull-NX/archive/9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f.tar.gz
 cmake-3.20.6-linux-x86_64.tar.gz|458777097903b0f35a0452266b923f0a2f5b62fe331e636e2dcc4b636b768e36|https://github.com/Kitware/CMake/releases/download/v3.20.6/cmake-3.20.6-linux-x86_64.tar.gz
 flycast-4c293f30.tar.gz|4bd38f039530fde498ccbd004cbbd37a90533d6f34185a0f7aa18460c763325b|https://codeload.github.com/libretro/parallel-dc/tar.gz/4c293f306bc16a265c2d768af5d0cea138426054
+parallel-n64-df52ac47ba39cc9708ce493cd046950d8a51c886.tar.gz|75a59e66cd57ddf0de2c0e94e825501ef6e7110981c007beb08c57ac5a705dcf|https://codeload.github.com/libretro/parallel-n64/tar.gz/df52ac47ba39cc9708ce493cd046950d8a51c886
 ppsspp-main-9fe6338e3bf3.tar.gz|2c9e4eca749a6e2e83a54039817f1109babb9fd89e7f932937822770a04c5c4a|https://codeload.github.com/hrydgard/ppsspp/tar.gz/9fe6338e3bf397f8a009a51a282c139dfa180eb6
 ppsspp-ext-SPIRV-Cross-9acb9ec31f5a.tar.gz|9423aebd6ea4251c6ea736f0291066eb2b99b6f923151edd1a78ce9c29b46757|https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/9acb9ec31f5a8ef80ea6b994bb77be787b08d3d1
 ppsspp-ext-armips-7885552b2084.tar.gz|f8a03906135fb6f2932b80b7ef5991f39ccac46b36ec3690776fb38c69775c3d|https://codeload.github.com/Kingcom/armips/tar.gz/7885552b208493a6a0f21663770c446c3ba65576

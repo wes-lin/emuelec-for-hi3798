@@ -17,7 +17,7 @@ fi
 STORAGE_ROOT=${HISTB_STORAGE_ROOT:-/storage}
 HOME_ROOT=${STORAGE_ROOT}/ee/config
 case "$1" in
-    fceumm|gambatte|gpsp|mgba|melonds|picodrive|snes9x2010|mednafen_pce_fast|pcsx_rearmed|fbneo|mame2003_plus|flycast_naomi)
+    fceumm|gambatte|gpsp|mgba|melonds|picodrive|snes9x2010|mednafen_pce_fast|pcsx_rearmed|fbneo|mame2003_plus|flycast_naomi|parallel_n64)
         [ "$#" -ge 2 ] || {
             echo "ROM argument is missing for core: $1" >&2
             exit 2
@@ -96,6 +96,10 @@ fi
 # start the game with the null audio driver: it is silent but playable, which
 # is far better than a hang that needs a power cycle.
 AUDIO_DRIVER=alsa
+# Keep Flycast's emulation thread from having to feed the PCM directly.
+if [ "${CORE}" = flycast_naomi ]; then
+    AUDIO_DRIVER=alsathread
+fi
 AUDIO_STATUS=/proc/asound/card0/pcm0p/sub0/status
 AUDIO_WAIT=${HISTB_AUDIO_WAIT:-8}
 case "${AUDIO_WAIT}" in
@@ -138,6 +142,10 @@ case "${STORAGE_ROOT}" in
     /|"") echo "refusing unsafe storage root: ${STORAGE_ROOT}" >&2; exit 1 ;;
     /*) ;;
     *) echo "storage root must be absolute: ${STORAGE_ROOT}" >&2; exit 1 ;;
+esac
+case "${RUNTIME_ROOT}" in
+    /*) ;;
+    *) echo "runtime root must be absolute: ${RUNTIME_ROOT}" >&2; exit 1 ;;
 esac
 HISTB_STORAGE_ROOT="${STORAGE_ROOT}" \
     /usr/bin/histb-storage-guard --require-marker
@@ -199,7 +207,26 @@ if [ "${CORE}" = flycast_naomi ]; then
             ;;
     esac
 fi
+BASE_CONFIG=${RUNTIME_ROOT}/etc/retroarch.cfg
 RUNTIME_CONFIG=${HOME_ROOT}/retroarch-histb-runtime.cfg
+CORE_CONFIG_ROOT=${HOME_ROOT}/.config/retroarch/config
+if [ ! -f "${BASE_CONFIG}" ] || [ ! -r "${BASE_CONFIG}" ]; then
+    echo "RetroArch base config is not readable: ${BASE_CONFIG}" >&2
+    exit 1
+fi
+if [ -d "${RUNTIME_CONFIG}" ]; then
+    echo "RetroArch runtime config path is a directory: ${RUNTIME_CONFIG}" >&2
+    exit 1
+fi
+# The pinned parser cannot escape double quotes or newlines in config values.
+# ROM filenames are unaffected: they go directly to RetroArch as an argument.
+for config_path in "${RUNTIME_ROOT}" "${STORAGE_ROOT}" "${BIOS_ROOT}"; do
+    case "${config_path}" in
+        *'"'*|*'
+'*) echo "path cannot be represented in RetroArch config: ${config_path}" >&2; exit 1 ;;
+    esac
+done
+mkdir -p "${CORE_CONFIG_ROOT}"
 
 # --------------------------------------------------------------- frontend keys --
 # EMUELEC SETTINGS writes two keys that only RetroArch can honour.  Before this
@@ -208,7 +235,7 @@ RUNTIME_CONFIG=${HOME_ROOT}/retroarch-histb-runtime.cfg
 #
 #   ee_audio_device   "auto" or "CARD,DEVICE" mapped to RetroArch's audio_device,
 #                     which is an ALSA device name, not a card index pair.
-#   global.showFPS   1 adds fps_show = "true".
+#   global.showFPS    1 sets fps_show = "true".
 #
 # The config file is owned by SystemConf and may be rewritten while a game
 # starts, so every read is tolerant: a missing or malformed value falls back to
@@ -237,10 +264,9 @@ case "${audio_setting}" in
     ''|auto) ;;
     *,*)
         audio_card=${audio_setting%%,*}
-        audio_pcm=${audio_setting##*,}
+        audio_pcm=${audio_setting#*,}
         # Both halves must be non-empty digits: "0,0" is valid, ",", "0," and
-        # "a,b" are hand-edited garbage.  The "?*" in the glob makes an empty
-        # field match, which a bare *[!0-9] check would let through.
+        # "a,b" are hand-edited garbage. Check empty fields separately.
         case "${audio_card}" in
             ''|*[!0-9]*) ;;
             *)
@@ -264,7 +290,16 @@ if [ "$(conf_get global.showFPS)" = "1" ]; then
     SHOW_FPS=true
 fi
 
+# RetroArch replaces --appendconfig when it reloads core, content-directory,
+# or game overrides. Put launch defaults in the primary config instead. The
+# pinned parser takes the first occurrence of a setting, so include the base
+# last; an include also keeps any nested includes relative to the base file.
+# Real RetroArch overrides still take precedence over these launch defaults.
+write_retroarch_config()
 {
+    printf 'rgui_config_directory = "%s"\n' "${CORE_CONFIG_ROOT}"
+    # Preserve the global options fallback from the previous main config path.
+    printf 'core_options_path = "%s/etc/retroarch-core-options.cfg"\n' "${RUNTIME_ROOT}"
     printf 'joypad_autoconfig_dir = "%s/share/retroarch/autoconfig"\n' "${RUNTIME_ROOT}"
     printf 'libretro_directory = "%s/lib/libretro"\n' "${RUNTIME_ROOT}"
     printf 'libretro_info_path = "%s/share/libretro/info"\n' "${RUNTIME_ROOT}"
@@ -289,8 +324,18 @@ fi
     printf 'audio_driver = "%s"\n' "${AUDIO_DRIVER}"
     [ -z "${AUDIO_DEVICE}" ] || printf 'audio_device = "%s"\n' "${AUDIO_DEVICE}"
     printf 'fps_show = "%s"\n' "${SHOW_FPS}"
-} >"${RUNTIME_CONFIG}.new"
-mv -f "${RUNTIME_CONFIG}.new" "${RUNTIME_CONFIG}"
+    printf '#include "%s"\n' "${BASE_CONFIG}"
+}
+
+# Keep the published config intact if generation fails. Stage in the same
+# directory so the final rename is atomic, even when /storage is a mount.
+(
+    config_temp=$(mktemp "${RUNTIME_CONFIG}.XXXXXX")
+    trap 'rm -f "${config_temp}"' EXIT
+    trap 'exit 1' HUP INT TERM
+    write_retroarch_config >"${config_temp}"
+    mv -f "${config_temp}" "${RUNTIME_CONFIG}"
+)
 
 # Seed per-core RetroArch defaults on first use.  /storage is user data that
 # survives upgrades, so only missing files are copied and user edits win.
@@ -302,10 +347,11 @@ CORE_CONFIG_NAME=
 case "${CORE}" in
     melonds) CORE_CONFIG_NAME=melonDS ;;
     flycast_naomi) CORE_CONFIG_NAME=Flycast ;;
+    parallel_n64) CORE_CONFIG_NAME='ParaLLEl N64' ;;
 esac
 if [ -n "${CORE_CONFIG_NAME}" ]; then
     CORE_DEFAULTS=${RUNTIME_ROOT}/etc/retroarch-core-defaults/${CORE_CONFIG_NAME}
-    CORE_CONFIG_DIR=${HOME_ROOT}/.config/retroarch/config/${CORE_CONFIG_NAME}
+    CORE_CONFIG_DIR=${CORE_CONFIG_ROOT}/${CORE_CONFIG_NAME}
     if [ -d "${CORE_DEFAULTS}" ]; then
         mkdir -p "${CORE_CONFIG_DIR}"
         for defaults_file in "${CORE_DEFAULTS}"/*; do
@@ -315,29 +361,6 @@ if [ -n "${CORE_CONFIG_NAME}" ]; then
         done
     fi
 fi
-
-# Keep compatibility saves isolated after RetroArch reloads core overrides.
-if [ "${CORE_SOURCE}" = builtin-naomi-audio ] || [ "${FLYCAST_DC:-false}" = true ]; then
-    FLYCAST_SAVE_SUBDIR=naomi-audio
-    FLYCAST_SYSTEM=naomi
-    if [ "${FLYCAST_DC:-false}" = true ]; then
-        FLYCAST_SYSTEM=dreamcast
-        FLYCAST_SAVE_SUBDIR=dreamcast-flycast
-    fi
-    case "${ROM:-}" in
-        "${STORAGE_ROOT}"/roms/atomiswave/*|"${TF_MOUNT:-/media/emuelec-tf}"/EmuELEC/roms/atomiswave/*) FLYCAST_SYSTEM=atomiswave ;;
-    esac
-    NAOMI_AUDIO_CONFIG=${HOME_ROOT}/.config/retroarch/config/Flycast/${FLYCAST_SYSTEM}.cfg
-    mkdir -p "$(dirname "${NAOMI_AUDIO_CONFIG}")"
-    touch "${NAOMI_AUDIO_CONFIG}"
-    if ! grep -Eq '^[[:space:]]*savefile_directory[[:space:]]*=' "${NAOMI_AUDIO_CONFIG}"; then
-        printf '\nsavefile_directory = "%s/savefiles/%s"\n' "${STORAGE_ROOT}" "${FLYCAST_SAVE_SUBDIR}" >>"${NAOMI_AUDIO_CONFIG}"
-    fi
-    if ! grep -Eq '^[[:space:]]*savestate_directory[[:space:]]*=' "${NAOMI_AUDIO_CONFIG}"; then
-        printf 'savestate_directory = "%s/savestates/%s"\n' "${STORAGE_ROOT}" "${FLYCAST_SAVE_SUBDIR}" >>"${NAOMI_AUDIO_CONFIG}"
-    fi
-fi
-# End compatibility override save isolation.
 
 export HISTB_EE_ROOT=${RUNTIME_ROOT}
 export HISTB_STORAGE_ROOT=${STORAGE_ROOT}
@@ -363,8 +386,7 @@ echo "HiSTB controller database path=${HISTB_GAMECONTROLLERDB}" >&2
 
 "${RUNTIME_ROOT}/bin/histb-runtime-exec" "${RUNTIME_ROOT}" \
     "${RUNTIME_ROOT}/bin/retroarch" \
-    --config "${RUNTIME_ROOT}/etc/retroarch.cfg" \
-    --appendconfig "${RUNTIME_CONFIG}" \
+    --config "${RUNTIME_CONFIG}" \
     -L "${CORE_FILE}" \
     "$ROM" "$@" &
 retroarch_pid=$!

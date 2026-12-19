@@ -45,6 +45,23 @@ sys.exit(int(os.environ.get('MOCK_EXIT','0')))
     cfg=storage/'ee/config/.config/ppsspp/PSP'
     for name,target in [('SAVEDATA','savefiles'),('PPSSPP_STATE','savestates'),('SCREENSHOT','screenshots')]:
         assert (cfg/name).is_symlink() and (cfg/name).resolve()==storage/target/'psp'
+    # Shipped God of War tuning must reach a fresh config directory.
+    gow = cfg/'SYSTEM/UCUS98737_ppsspp.ini'
+    assert gow.is_file(), sorted(x.name for x in (cfg/'SYSTEM').iterdir())
+    gow_text = gow.read_text()
+    for line in ('FrameSkip = 1', 'AutoFrameSkip = True', 'FastMemoryAccess = True'):
+        assert line in gow_text, line
+    # The 30 fps compat flag belongs to the shipped upstream database, not to a
+    # per-user override file.
+    assert not (cfg/'SYSTEM/compat.ini').exists(), 'launcher must not seed a compat.ini override'
+    assert 'MacAddress' not in gow_text, 'game config must not carry another device identity'
+    # A user-tuned game config is never overwritten on the next launch.
+    gow.write_text('FrameSkip = 0\n')
+    env['MOCK_EXIT'] = '0'
+    assert subprocess.run([str(launcher), str(rom)], env=env).returncode == 0
+    assert gow.read_text() == 'FrameSkip = 0\n', gow.read_text()
+    gow.write_text(gow_text)
+    env['MOCK_EXIT'] = '7'
     ini=cfg/'SYSTEM/ppsspp.ini';ini.write_text('[SystemParam]\nMemStickSize = 2\n')
     env['MOCK_EXIT']='0'
     assert subprocess.run([str(launcher),str(rom)],env=env).returncode==0

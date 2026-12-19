@@ -88,6 +88,24 @@ install -m 755 "$BUILD_DIR/PPSSPPSDL" "$SDL_PREFIX/bin/PPSSPPSDL"
 "$CC" -Wall -Wextra -Werror -O2 "$SCRIPT_DIR/runtime/src/histb-fb-alpha.c" -o "$SDL_PREFIX/bin/histb-fb-alpha"
 rm -rf "$SDL_PREFIX/share/ppsspp/assets"
 cp -a "$BUILD_DIR/assets" "$SDL_PREFIX/share/ppsspp/assets"
+# Ship God of War: Ghost of Sparta at its native 30 fps rhythm.  Upstream keeps
+# GoWFramerateHack30 commented out ("most people wouldn't need it"), but on the
+# MV200's Mali-450 the 60 fps path is unplayable, so enable it in the shipped
+# compat database instead of asking every user for an override file.
+# The database uses CRLF line endings, so a `$`-anchored pattern never matches;
+# uncomment exactly the one entry inside the GoWFramerateHack30 section.
+awk '
+  /^\[GoWFramerateHack30\]/ { section = 1 }
+  section && /^\[/ && !/GoWFramerateHack30/ { section = 0 }
+  section && $0 == "# UCUS98737 = true\r" { print "UCUS98737 = true\r"; done = 1; next }
+  { print }
+  END { exit done ? 0 : 1 }
+' "$SDL_PREFIX/share/ppsspp/assets/compat.ini" > "$SDL_PREFIX/share/ppsspp/assets/compat.ini.new" || {
+    rm -f "$SDL_PREFIX/share/ppsspp/assets/compat.ini.new"
+    echo 'could not enable the God of War 30 fps compat flag' >&2
+    exit 1
+}
+mv -f "$SDL_PREFIX/share/ppsspp/assets/compat.ini.new" "$SDL_PREFIX/share/ppsspp/assets/compat.ini"
 find "$SDL_PREFIX/share/ppsspp" -name '.git*' -type f -delete
 for tree in "$PPSSPP_SRC" "$HISTB_WORK_ROOT/build/ppsspp-ffmpeg-port-source"; do
     prefix=ppsspp; [[ "$tree" == "$PPSSPP_SRC" ]] || prefix=ffmpeg

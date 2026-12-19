@@ -7,6 +7,7 @@ HISTB_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 MOUNTER="${HISTB_DIR}/rootfs-overlay/usr/bin/histb-tf-storage"
 SELECTOR="${HISTB_DIR}/rootfs-overlay/usr/bin/histb-tf-core-select"
 TEST_PARENT="$(mktemp -d)"
+TEST_MOUNT="${TEST_PARENT}/media/emuelec-tf"
 trap 'rm -rf -- "${TEST_PARENT}"' EXIT HUP INT TERM
 
 mkdir -p \
@@ -45,17 +46,19 @@ esac
 EOF
 cat >"${TEST_PARENT}/mock-bin/mountpoint" <<'EOF'
 #!/bin/sh
+[ "$*" = "-q ${HISTB_TF_TEST_ROOT}/media/emuelec-tf" ] || exit 2
 [ -f "${HISTB_TF_TEST_ROOT}/run/mounted" ]
 EOF
 cat >"${TEST_PARENT}/mock-bin/mount" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >"${HISTB_TF_TEST_ROOT}/run/mount.args"
 touch "${HISTB_TF_TEST_ROOT}/run/mounted"
-printf '%s %s test rw 0 0\n' "${HISTB_TF_TEST_ROOT}/dev/mmcblk1p1" "${HISTB_TF_MOUNT}" \
+printf '%s %s test rw 0 0\n' "$5" "$6" \
   >"${HISTB_TF_TEST_ROOT}/proc/mounts"
 EOF
 cat >"${TEST_PARENT}/mock-bin/umount" <<'EOF'
 #!/bin/sh
+[ "$*" = "${HISTB_TF_TEST_ROOT}/media/emuelec-tf" ] || exit 2
 rm -f "${HISTB_TF_TEST_ROOT}/run/mounted"
 : >"${HISTB_TF_TEST_ROOT}/proc/mounts"
 EOF
@@ -65,7 +68,7 @@ chmod 0755 "${TEST_PARENT}/mock-bin/"*
 # wrapper deliberately absorbs this result so the internal eMMC still boots.
 rm -f "${TEST_PARENT}/sys/class/block/mmcblk1/device/type"
 if HISTB_TF_TEST_ROOT="${TEST_PARENT}" \
-  HISTB_TF_MOUNT="${TEST_PARENT}/media/emuelec-tf" \
+  HISTB_TF_MOUNT=/media/emuelec-tf \
   PATH="${TEST_PARENT}/mock-bin:${PATH}" \
     "${MOUNTER}" start >/dev/null 2>&1; then
   echo 'missing-card scan unexpectedly succeeded' >&2
@@ -73,6 +76,16 @@ if HISTB_TF_TEST_ROOT="${TEST_PARENT}" \
 fi
 [[ ! -e "${TEST_PARENT}/run/histb-tf-storage.env" ]]
 printf 'SD\n' >"${TEST_PARENT}/sys/class/block/mmcblk1/device/type"
+
+# Noncanonical paths used to mount successfully but remained invisible to ES.
+# Reject them before any mount attempt and do not generate success state.
+if output=$(HISTB_TF_TEST_ROOT="${TEST_PARENT}" HISTB_TF_MOUNT=/mnt/custom-tf \
+  PATH="${TEST_PARENT}/mock-bin:${PATH}" "${MOUNTER}" start 2>&1); then
+  echo 'an unsupported custom mount point was accepted' >&2
+  exit 1
+fi
+[[ "${output}" = *'HISTB_TF_MOUNT must be /media/emuelec-tf for the stock EmulationStation configuration'* ]]
+[[ ! -e "${TEST_PARENT}/run/mount.args" && ! -e "${TEST_PARENT}/run/histb-tf-storage.env" ]]
 
 run_mount_test()
 {
@@ -82,7 +95,7 @@ run_mount_test()
     "${TEST_PARENT}/run/histb-tf-storage.env"
   : >"${TEST_PARENT}/proc/mounts"
   HISTB_TF_TEST_ROOT="${TEST_PARENT}" \
-  HISTB_TF_MOUNT="${TEST_PARENT}/media/emuelec-tf" \
+  HISTB_TF_MOUNT=/media/emuelec-tf \
   HISTB_TF_UUID=TF-UUID MOCK_TF_FS="${fs}" \
   PATH="${TEST_PARENT}/mock-bin:${PATH}" \
     "${MOUNTER}" start >/dev/null
@@ -90,6 +103,9 @@ run_mount_test()
     "${TEST_PARENT}/run/histb-tf-storage.env"
   grep -Fxq "core_mode=${expected_mode}" \
     "${TEST_PARENT}/run/histb-tf-storage.env"
+  grep -Fxq "mount=${TEST_MOUNT}" "${TEST_PARENT}/run/histb-tf-storage.env"
+  grep -Fxq "card_root=${TEST_MOUNT}/EmuELEC" "${TEST_PARENT}/run/histb-tf-storage.env"
+  grep -Fq " ${TEST_MOUNT}" "${TEST_PARENT}/run/mount.args"
   if [ "${fs}" = ext4 ]; then
     grep -Fq 'nodev,nosuid,noatime,exec' "${TEST_PARENT}/run/mount.args"
     ! grep -Fq 'noexec' "${TEST_PARENT}/run/mount.args"
@@ -152,4 +168,10 @@ if HISTB_TF_STATE_FILE="${TEST_PARENT}/run/histb-tf-storage.env" \
 fi
 [ -f "${selected}" ]
 
-echo 'PASS: no-card fallback, external-SD selection, filesystem mount modes, verified TF core cache, and ABI rejection'
+HISTB_TF_TEST_ROOT="${TEST_PARENT}" HISTB_TF_MOUNT=/media/emuelec-tf \
+  PATH="${TEST_PARENT}/mock-bin:${PATH}" "${MOUNTER}" status | grep -Fxq 'mounted=1'
+HISTB_TF_TEST_ROOT="${TEST_PARENT}" HISTB_TF_MOUNT=/media/emuelec-tf \
+  PATH="${TEST_PARENT}/mock-bin:${PATH}" "${MOUNTER}" stop >/dev/null
+[[ ! -e "${TEST_PARENT}/run/mounted" && ! -e "${TEST_PARENT}/run/histb-tf-storage.env" ]]
+
+echo 'PASS: stable TF mount, no-card fallback, external-SD selection, filesystem mount modes, verified TF core cache, and ABI rejection'

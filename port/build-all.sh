@@ -75,6 +75,16 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   "${SCRIPT_DIR}/components/build-ppsspp.sh"
 fi
 
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  echo "Standalone SDLPAL (native Pal engine)"
+  "${SCRIPT_DIR}/components/build-sdlpal.sh"
+fi
+
+if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  echo "Standalone reVC (GTA: Vice City, GLES2)"
+  "${SCRIPT_DIR}/components/build-revc.sh"
+fi
+
 echo "[12/19] Target libretro core set (clean)"
 "${SCRIPT_DIR}/components/build-libretro-cores.sh"
 
@@ -95,6 +105,9 @@ python3 "${SCRIPT_DIR}/tests/test-ppsspp-launcher.py"
 "${SCRIPT_DIR}/tests/test-tf-storage.sh"
 "${SCRIPT_DIR}/tests/test-controller-db.sh"
 "${SCRIPT_DIR}/tests/test-kernel-612-config.sh"
+if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+  bash "${SCRIPT_DIR}/tests/test-external-rootfs-size.sh"
+fi
 "${SCRIPT_DIR}/tests/test-wifi-backend.sh"
 "${SCRIPT_DIR}/tests/test-ssh-backend.sh"
 python3 "${SCRIPT_DIR}/tests/test-samba-backend.py"
@@ -102,6 +115,7 @@ python3 "${SCRIPT_DIR}/tests/test-es-languages.py"
 python3 "${SCRIPT_DIR}/tests/test-es-restart.py"
 "${SCRIPT_DIR}/tests/test-display-mode.sh"
 "${SCRIPT_DIR}/tests/test-retroarch-settings.sh"
+python3 "${SCRIPT_DIR}/tests/test-naomi-audio-selection.py"
 "${SCRIPT_DIR}/stage-runtime.sh"
 if [[ "${HISTB_TF_PACKAGE:-1}" = 1 ]]; then
   "${SCRIPT_DIR}/packaging/package-tf-card.sh"
@@ -137,6 +151,9 @@ fi
 "${SCRIPT_DIR}/integration/install-dropbear-rootbox.sh"
 "${SCRIPT_DIR}/integration/install-wifi-rootbox.sh"
 "${SCRIPT_DIR}/integration/configure-root-account.sh"
+# Runs after the root password is decided so SMB inherits exactly that
+# credential instead of demanding a second interactive setup on first boot.
+"${SCRIPT_DIR}/integration/seed-samba-account.sh"
 "${SCRIPT_DIR}/integration/normalize-rootbox-metadata.sh"
 
 echo "[16/19] Sparse full-${HISTB_ROOTFS_PART} rootfs partition image"

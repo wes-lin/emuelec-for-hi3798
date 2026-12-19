@@ -42,6 +42,9 @@ mkdir -p "${ES_CONFIG}" "${STATE_ROOT}/logs" "${STATE_ROOT}/diagnostics" \
     "${STORAGE_ROOT}/roms/mplayer" \
     "${STORAGE_ROOT}/savefiles" "${STORAGE_ROOT}/savestates" \
     "${STORAGE_ROOT}/screenshots" "${STORAGE_ROOT}/playlists"
+if [ -f "${RUNTIME_ROOT}/lib/libretro/parallel_n64_libretro.so" ]; then
+    mkdir -p "${STORAGE_ROOT}/roms/n64"
+fi
 # Current ES reads /storage/.config/EE_VERSION; older builds use /usr/config
 # or batocera-version. Never overwrite a user-owned file or symlink here.
 VERSION_SOURCE=${RUNTIME_ROOT}/etc/EE_VERSION
@@ -262,6 +265,34 @@ case "${HISTB_ES_SPLASH:-1}" in
 esac
 
 cd "${RUNTIME_ROOT}/bin"
+# The supervisor is responsible for stopping this frontend, but a supervisor
+# killed with SIGKILL cannot run its cleanup trap.  This process would then be
+# reparented to init while still holding /dev/fb0 and the board's single ALSA
+# PCM, so the next launch sees a second frontend that cannot draw and logs
+# "ALSA: Couldn't open audio device: Device or resource busy" - the visible
+# symptom is a black screen.  Watch the supervisor from a detached helper and
+# stop the frontend as soon as it disappears.
+#
+# exec below replaces this shell, so $$ is the PID that will become the
+# frontend and $PPID is the supervisor.  Both are captured before the exec.
+if [ "${HISTB_FRONTEND_WATCHDOG:-1}" != 0 ]; then
+    watchdog_supervisor_pid=${PPID}
+    watchdog_frontend_pid=$$
+    (
+        while kill -0 "${watchdog_supervisor_pid}" 2>/dev/null &&
+              kill -0 "${watchdog_frontend_pid}" 2>/dev/null; do
+            sleep 2
+        done
+        # Exit quietly when the frontend ended on its own and the supervisor is
+        # still supervising: that is the normal quit/restart path.
+        kill -0 "${watchdog_frontend_pid}" 2>/dev/null || exit 0
+        kill -0 "${watchdog_supervisor_pid}" 2>/dev/null && exit 0
+        kill "${watchdog_frontend_pid}" 2>/dev/null || true
+        sleep 5
+        kill -9 "${watchdog_frontend_pid}" 2>/dev/null || true
+    ) &
+fi
+
 # ES_SPLASH_ARGS is intentionally unquoted: empty means "no extra argument".
 # shellcheck disable=SC2086
 exec "${RUNTIME_ROOT}/bin/histb-runtime-exec" "${RUNTIME_ROOT}" \

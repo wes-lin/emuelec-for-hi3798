@@ -18,6 +18,4 @@ mkdir -p "${HISTB_KERNEL_612_WORK}"
 for artifact in hi_kernel.bin uImage Image hi3798mv200-hisielec.dtb; do
   install -m 0644 "${CANDIDATE}/${artifact}" "${HISTB_KERNEL_612_WORK}/${artifact}"
 done
-cp "${CANDIDATE}/candidate.json" "${HISTB_KERNEL_612_WORK}/kernel-info.json"
-printf 'release=%s\nkernel_candidate=%s\nprofile=histb-common-v1\n' "$release" "$CANDIDATE" >"${HISTB_KERNEL_612_WORK}/kernel-info.txt"
 echo "PASS: EmuELEC consumes the SDK common kernel and module package"

@@ -32,6 +32,55 @@ register_xpad_compat()
     fi
 }
 
+# List frontend processes still holding the console.
+#
+# The PID file only ever names the supervisor, so it cannot prove that no
+# frontend is running: a supervisor killed with SIGKILL never reaches its
+# cleanup path and leaves EmulationStation reparented to init.  Starting a
+# second supervisor then puts two frontends on /dev/fb0 and the same ALSA
+# PCM; the loser draws nothing (black screen) and the audio open fails with
+# "Device or resource busy".  Match the exact argv entries the launcher can
+# exec so orphans from the built-in runtime and validated releases are both
+# caught, without matching unrelated users of the loader.
+orphan_frontend_pids()
+{
+    for proc in /proc/[0-9]*; do
+        [ -r "${proc}/cmdline" ] || continue
+        matched=0
+        while IFS= read -r argument; do
+            case "${argument}" in
+                /opt/emuelec/bin/emulationstation|\
+                /storage/ee/releases/histb-emuelec-*/bin/emulationstation)
+                    matched=1
+                    ;;
+            esac
+        done <<EOF
+$(tr '\000' '\n' <"${proc}/cmdline")
+EOF
+        [ "${matched}" -eq 1 ] && printf '%s\n' "${proc##*/}"
+    done
+}
+
+reap_orphan_frontends()
+{
+    orphans=$(orphan_frontend_pids)
+    [ -n "${orphans}" ] || return 0
+    log_message "HiSTB EmuELEC: clearing orphaned frontend(s): ${orphans}"
+    # shellcheck disable=SC2086
+    kill ${orphans} 2>/dev/null || true
+    seconds=0
+    while [ -n "$(orphan_frontend_pids)" ] && [ "${seconds}" -lt 5 ]; do
+        sleep 1
+        seconds=$((seconds + 1))
+    done
+    orphans=$(orphan_frontend_pids)
+    if [ -n "${orphans}" ]; then
+        # shellcheck disable=SC2086
+        kill -9 ${orphans} 2>/dev/null || true
+    fi
+    return 0
+}
+
 start_frontend()
 {
     register_xpad_compat
@@ -59,6 +108,9 @@ start_frontend()
         fi
         rm -f "${PID_FILE}"
     fi
+    # A stale PID file means the previous supervisor is gone; it says nothing
+    # about its frontend, which may still own the framebuffer.
+    reap_orphan_frontends
     mkdir -p /var/run "${STATE_ROOT}/logs" "${STATE_ROOT}/state"
     HISTB_STORAGE_ROOT="${STORAGE_ROOT}" "${SUPERVISOR}" \
         >>"${STATE_ROOT}/logs/supervisor.log" 2>&1 &

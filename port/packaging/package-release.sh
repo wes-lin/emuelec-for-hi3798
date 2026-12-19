@@ -12,6 +12,8 @@ source "${SCRIPT_DIR}/env.sh" >/dev/null
 "${SCRIPT_DIR}/stage-runtime.sh"
 "${SCRIPT_DIR}/checks/check-runtime-deps.sh"
 "${SCRIPT_DIR}/checks/check-ppsspp.sh"
+"${SCRIPT_DIR}/checks/check-sdlpal.sh"
+"${SCRIPT_DIR}/checks/check-revc.sh"
 
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec"
 PACKAGE_ROOT="${HISTB_WORK_ROOT}/artifacts/releases"
@@ -37,7 +39,7 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
-if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi); fi
+if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi parallel_n64); fi
 
 case "${STAGE_ROOT}" in
   "${HISTB_WORK_ROOT}/build/"*) ;;
@@ -124,6 +126,9 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   install -m 0755 "${OVERLAY}/bin/PPSSPPSDL" "${OVERLAY}/bin/histb-fb-alpha" \
     "${OVERLAY}/bin/run-ppsspp.sh" "${RELEASE_STAGE}/bin/"
   cp -a "${OVERLAY}/share/ppsspp" "${RELEASE_STAGE}/share/"
+  install -m 0755 "${OVERLAY}/bin/sdlpal" "${OVERLAY}/bin/ports-launch.sh" \
+    "${RELEASE_STAGE}/bin/"
+  cp -a "${OVERLAY}/share/ports" "${RELEASE_STAGE}/share/"
 fi
 for core in "${CORE_NAMES[@]}"; do
   install -m 0755 "${OVERLAY}/lib/libretro/${core}_libretro.so" \
@@ -202,6 +207,9 @@ autostart_default=enabled
 ssh_bind=opt-in-configured-address:22
 kernel_series=${HISTB_KERNEL_SERIES}
 EOF
+if [[ "${HISTB_TARGET}" = mv200 ]]; then
+  printf 'parallel_n64=df52ac47ba39cc9708ce493cd046950d8a51c886\n' >>"${RELEASE_STAGE}/BUILD-INFO"
+fi
 if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
   {
     printf 'kernel_release=%s\n' "${HISTB_KERNEL_612_RELEASE}"

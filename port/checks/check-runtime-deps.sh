@@ -81,10 +81,18 @@ if [[ "${HISTB_ALSA_BUILD_NEEDED}" = 1 ]]; then
     echo "libasound resolves its configuration below the build prefix: ${HISTB_ALSA_PREFIX}" >&2
     exit 1
   fi
-  grep -aq '/opt/emuelec/share/alsa' "${alsa_library}" || {
-    echo "libasound does not point at the runtime ALSA configuration" >&2
-    exit 1
-  }
+  if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+    grep -aq 'ALSA_CONFIG_DIR' "${alsa_library}" || {
+      echo 'shared libasound lacks relocatable configuration support' >&2; exit 1;
+    }
+    grep -q 'export ALSA_CONFIG_DIR=' "${RUNTIME_ROOT}/bin/histb-runtime-exec" || {
+      echo 'runtime launcher does not select the installed ALSA data directory' >&2; exit 1;
+    }
+  else
+    grep -aq '/opt/emuelec/share/alsa' "${alsa_library}" || {
+      echo 'libasound does not point at the runtime ALSA configuration' >&2; exit 1;
+    }
+  fi
   [[ -f "${RUNTIME_ROOT}/share/alsa/alsa.conf" ]] || {
     echo "missing staged ALSA configuration for ${HISTB_TARGET}" >&2
     exit 1

@@ -14,14 +14,12 @@ case "${HISTB_TARGET}" in
     sdk_commit="${HISTB_SDK_COMMIT}"
     sdk_config_rel="${HISTB_SDK_CONFIG_REL}"
     sdk_config_sha="${HISTB_SDK_CONFIG_SHA256}"
-    sdk_abi=armv7
     ;;
   mv200)
     sdk_url="${HISTB_SDK_URL_MV200}"
     sdk_commit="${HISTB_SDK_COMMIT_MV200}"
     sdk_config_rel="${HISTB_SDK_CONFIG_REL_MV200}"
     sdk_config_sha="${HISTB_SDK_CONFIG_SHA256_MV200}"
-    sdk_abi=aarch64
     ;;
   *)
     echo "unsupported HISTB_TARGET: ${HISTB_TARGET} (expected mv100 or mv200)" >&2
@@ -32,12 +30,21 @@ export HISTB_TARGET
 SDK_ROOT="${HISTB_SDK_ROOT:-${WORKSPACE_ROOT}/sdk}"
 export HISTB_SDK_ROOT="${SDK_ROOT}"
 
+# The current 6.12 workspace owns SDK/kernel revisions; never clone the legacy SDK for it.
+if [[ "${HISTB_KERNEL_SERIES:-4.4}" = 6.12 ]]; then
+  current=${HISTB_WORKSPACE_ROOT:-$WORKSPACE_ROOT}
+  while [[ ! -f "$current/workspace.lock.json" && "$current" != / ]]; do current=$(dirname "$current"); done
+  [[ -f "$current/workspace.lock.json" ]] || { echo 'Set HISTB_WORKSPACE_ROOT for the 6.12 workspace' >&2; exit 1; }
+  python3 "$current/scripts/workspace.py" bootstrap
+  exit 0
+fi
+
 JOBS="${HISTB_JOBS:-2}"
 case "${JOBS}" in
   ''|*[!0-9]*|0) echo "HISTB_JOBS must be a positive integer" >&2; exit 2 ;;
 esac
 
-for tool in git rsync sha256sum stat python3; do
+for tool in git rsync sha256sum stat python3 readelf tar; do
   command -v "${tool}" >/dev/null || {
     echo "Setup cannot continue because '${tool}' is missing." >&2
     echo "On Ubuntu, install the packages shown in README, then run ./easy-build.sh again." >&2
@@ -77,6 +84,11 @@ clone_locked_checkout() {
 # metadata (for example HiSTBLinuxV100R005C00SPC060-4.4).  Only the board
 # configuration checksum is required for the build to be reproducible.
 prepare_sdk_checkout() {
+  if [[ -f "${SDK_ROOT}/scripts/kernel612/build/common-profile.py" ]]; then
+    echo "The 6.12 shared SDK is managed by histb-workspace; this legacy bootstrap will not switch its revision." >&2
+    echo "Use the workspace build.sh or make emuelec for MV200 / 6.12." >&2
+    return 1
+  fi
   if [[ -d "${SDK_ROOT}/.git" ]]; then
     if ! git -C "${SDK_ROOT}" cat-file -e "${sdk_commit}^{commit}" 2>/dev/null; then
       git -C "${SDK_ROOT}" fetch --depth 1 origin "${sdk_commit}" >/dev/null 2>&1 || true
@@ -160,7 +172,20 @@ python3 "${port_target}/tests/test-es-command-argv.py" \
 "${port_target}/tests/test-supervisor-state.sh"
 "${port_target}/tests/test-tf-storage.sh"
 "${port_target}/tests/test-controller-db.sh"
-"${WORKSPACE_ROOT}/scripts/check-tf-card-tree.sh" "${WORKSPACE_ROOT}/tf-card" "${sdk_abi}"
+
+# The shipped TF snapshot is historical MV100 content, not a package for the
+# selected target. In a checkout, ignore local additions (e.g. licensed ROMs)
+# by validating only the tracked snapshot from HEAD; never modify tf-card/.
+if [[ "$(git -C "${WORKSPACE_ROOT}" rev-parse --show-toplevel 2>/dev/null || true)" = "${WORKSPACE_ROOT}" ]]; then
+  (
+    archive_dir="$(mktemp -d)"
+    trap 'rm -rf -- "${archive_dir}"' EXIT
+    git -C "${WORKSPACE_ROOT}" archive HEAD tf-card | tar -x -C "${archive_dir}"
+    "${WORKSPACE_ROOT}/scripts/check-tf-card-tree.sh" "${archive_dir}/tf-card" legacy-mv100
+  )
+else
+  "${WORKSPACE_ROOT}/scripts/check-tf-card-tree.sh" "${WORKSPACE_ROOT}/tf-card" legacy-mv100
+fi
 
 cat <<EOF
 Workspace ready.

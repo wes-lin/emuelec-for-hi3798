@@ -245,7 +245,39 @@ grep -Fq 'kill -0 "$(cat "${PID_FILE}")"' \
 grep -Fq 'SSH_BACKEND=/usr/bin/histb-ssh' \
   "${OVERLAY}/etc/init.d/S82dropbear"
 grep -Fq 'boot_allows_ssh' "${OVERLAY}/etc/init.d/S82dropbear"
+# Dropbear 2026.x tags its SSH data stream with a non-zero DSCP (EF) by default.
+# Switches that police unknown QoS classes silently discard those frames: the
+# listener is bound and the board can ssh to its own LAN address, but every
+# remote client sees a plain SYN timeout while 445/1234/23 stay reachable.
+# `-z` disables that marking and is the only reason port 22 works on MV200, so
+# it must stay on the command line exactly as measured.
+grep -Eq '\$\{PASSWORD_ARGS\}[[:space:]]+-z[[:space:]]' \
+  "${OVERLAY}/etc/init.d/S82dropbear" || {
+  echo 'S82dropbear must start Dropbear with -z (no DSCP/QoS tagging)' >&2
+  exit 1
+}
 grep -Fq 'ee_ssh.enabled' "${OVERLAY}/usr/bin/histb-ssh"
+# SMB must reuse the root credential instead of demanding a second password on
+# first boot.  The build ships the NT hash of the same public development
+# password, and the backend seeds smbpasswd from it when the database is absent.
+grep -Fq '/etc/samba/root-nt-hash' "${OVERLAY}/usr/bin/histb-samba" || {
+  echo 'histb-samba must read the shipped Samba NT hash seed' >&2
+  exit 1
+}
+grep -Fq 'seed_smbpasswd' "${OVERLAY}/usr/bin/histb-samba" || {
+  echo 'histb-samba lost the seed_smbpasswd bootstrap path' >&2
+  exit 1
+}
+# Samba rejects logons when LCT is 0 ("password must be changed"), so the seed
+# has to stamp a real timestamp rather than a fixed constant.
+grep -Fq 'lct=$(date +%s' "${OVERLAY}/usr/bin/histb-samba" || {
+  echo 'histb-samba must stamp the Samba seed with a real LCT timestamp' >&2
+  exit 1
+}
+grep -Fq 'seed-samba-account.sh' "${HISTB_DIR}/build-all.sh" || {
+  echo 'build-all.sh must seed the Samba account from the root password' >&2
+  exit 1
+}
 for command in 'status)' 'enable)' 'disable)' 'boot)'; do
   grep -Fq "${command}" "${OVERLAY}/usr/bin/histb-ssh" || {
     echo "histb-ssh is missing the ${command%\)} subcommand" >&2
@@ -333,8 +365,20 @@ grep -Fq 'HISTB_THEME_SOURCE_SHA256="a649ca0fe13529e911a7dc5d53c495811cdcb9fb036
   "${PROFILE}"
 grep -Fq 'HISTB_THEME_ARCHIVE_NAME="Alekfull-NX-${HISTB_THEME_COMMIT}.tar.gz"' \
   "${PROFILE}"
-grep -Fq 'HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx psp arcade fbneo mame pgm ports dreamcast naomi atomiswave"' \
-  "${PROFILE}"
+python3 - "${PROFILE}" "${HISTB_DIR}/runtime/etc/emulationstation/es_systems.cfg" <<'PY'
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+profile = pathlib.Path(sys.argv[1]).read_text()
+listed = re.search(r'^export HISTB_THEME_SYSTEMS="([^"]*)"$', profile, re.M)
+assert listed, 'missing HISTB_THEME_SYSTEMS'
+names = listed[1].split()
+assert len(names) == len(set(names)), 'duplicate entries in theme audit list'
+mapped = {node.findtext('theme') for node in ET.parse(sys.argv[2]).findall('system')}
+assert set(names) == mapped, f'theme audit list differs from ES mappings: {set(names) ^ mapped}'
+PY
 grep -Fq 'HISTB_THEME_NAME:-Alekfull-NX' "${PROFILE}"
 grep -Fq 'themes/${HISTB_THEME_NAME}"' "${HISTB_DIR}/stage-runtime.sh"
 for theme_script in stage-runtime.sh packaging/package-release.sh checks/check-rootfs-image.sh; do
@@ -377,6 +421,25 @@ grep -Fq '/opt/emuelec/bin/retroarch' \
 grep -Fq 'HISTB_XPAD_NEW_ID' "${OVERLAY}/etc/init.d/S95emuelec"
 grep -Fq '/sys/bus/usb/drivers/xpad/new_id' \
   "${OVERLAY}/etc/init.d/S95emuelec"
+# A supervisor killed with SIGKILL cannot run its cleanup trap, so its frontend
+# survives reparented to init while still owning /dev/fb0 and the board's single
+# ALSA PCM.  The next launch then runs a second frontend that cannot draw (black
+# screen) and logs "Device or resource busy".  Two independent guards must stay:
+# the init script reaps leftover frontends before starting, and the frontend
+# itself exits when its supervisor disappears.
+grep -Fq 'reap_orphan_frontends' "${OVERLAY}/etc/init.d/S95emuelec" || {
+  echo 'S95emuelec must reap orphaned frontends before starting' >&2
+  exit 1
+}
+grep -Fq "orphan_frontend_pids()" "${OVERLAY}/etc/init.d/S95emuelec" || {
+  echo 'S95emuelec lost the orphan frontend scan' >&2
+  exit 1
+}
+grep -Fq 'HISTB_FRONTEND_WATCHDOG' \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh" || {
+  echo 'run-emulationstation.sh must keep the supervisor watchdog' >&2
+  exit 1
+}
 grep -Fq 'HISTB_ROOT_PASSWORD_HASH' \
   "${HISTB_DIR}/integration/configure-root-account.sh"
 grep -Fq 'HISTB_ROOT_AUTHORIZED_KEYS_FILE' \

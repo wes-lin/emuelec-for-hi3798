@@ -1,99 +1,84 @@
 #!/usr/bin/env python3
-"""Exercise built-in NAOMI routing and preserve explicit TF core choices."""
-import os
+"""Check full Flycast launches, override reloads, and explicit TF selection."""
 from pathlib import Path
-import subprocess
-import tempfile
-import re
 import sys
+import tempfile
 
-root = Path(__file__).resolve().parents[1]
-launcher = (Path(sys.argv[1]) if len(sys.argv) > 1 else root / "runtime/bin/run-retroarch.sh").read_text()
-start = launcher.index("# NAOMI audio compatibility selection.")
-end = launcher.index("# End NAOMI audio compatibility selection.", start)
-block = launcher[start:end]
-with tempfile.TemporaryDirectory(prefix="naomi core ") as temp:
-    base = Path(temp)
-    runtime = base / "runtime with spaces"
-    storage = base / "storage"
-    tf = base / "tf"
-    core = runtime / "lib/libretro/flycast_naomi_libretro.so"
-    core.parent.mkdir(parents=True)
-    core.touch()
-    (runtime / "etc").mkdir()
-    cases = [
-        (storage / "roms/naomi/example.zip", "builtin", "flycast_naomi", True),
-        (storage / "roms/naomi/sub/example.zip", "builtin", "flycast_naomi", True),
-        (tf / "EmuELEC/roms/naomi/example.zip", "builtin", "flycast_naomi", True),
-        (storage / "roms/naomi/untested.zip", "builtin", "flycast_naomi", True),
-        (storage / "roms/atomiswave/example.zip", "builtin", "flycast_naomi", True),
-        (tf / "EmuELEC/roms/atomiswave/another.zip", "builtin", "flycast_naomi", True),
-        (storage / "roms/dreamcast/example.chd", "builtin", "flycast_naomi", False),
-        (storage / "roms/naomi/example.zip", "direct-tf", "flycast_naomi", False),
-        (storage / "roms/naomi/example.zip", "tf-cache", "flycast_naomi", False),
-        (storage / "roms/naomi/example.zip", "builtin", "fceumm", False),
-    ]
-    for rom, source, key, selected in cases:
-        env = dict(os.environ, CORE=key, CORE_SOURCE=source, ROM=str(rom),
-                   CORE_FILE="explicit-parent-core", RUNTIME_ROOT=str(runtime),
-                   STORAGE_ROOT=str(storage), TF_MOUNT=str(tf))
-        actual = subprocess.check_output(["sh", "-c", block + '\nprintf "%s|%s" "$CORE_FILE" "$CORE_SOURCE"'], env=env, text=True)
-        expected = "explicit-parent-core|builtin-naomi-audio" if selected else "explicit-parent-core|" + source
-        assert actual == expected, (rom, source, key, actual, expected)
-print("NAOMI/Atomiswave selection: 10 cases passed")
+sys.dont_write_bytecode = True
+from retroarch_launcher_fixture import Launcher, PORT
 
-body = re.search(r'RUNTIME_CONFIG=\$\{HOME_ROOT\}/retroarch-histb-runtime.cfg\n\{(.*?)\n\} >"\$\{RUNTIME_CONFIG\}\.new"', launcher, re.S)[1]
-for source in ["builtin", "builtin-naomi-audio", "direct-tf"]:
-    env = dict(os.environ, CORE_SOURCE=source, STORAGE_ROOT="/test/storage",
-               RUNTIME_ROOT="/test/runtime", BIOS_ROOT="/test/bios", AUDIO_DRIVER="alsa")
-    cfg = subprocess.check_output(["sh", "-c", body], env=env, text=True)
-    lines = [line for line in cfg.splitlines() if line.startswith(("savefile_directory =", "savestate_directory ="))]
-    assert len(lines) == 2, (source, "duplicate save paths", lines)
-    suffix = "/naomi-audio" if source == "builtin-naomi-audio" else ""
-    assert lines == ['savefile_directory = "/test/storage/savefiles' + suffix + '"', 'savestate_directory = "/test/storage/savestates' + suffix + '"'], lines
-print("NAOMI save isolation: 3 cases passed, no duplicate keys")
+launcher = Path(sys.argv[1]) if len(sys.argv) > 1 else PORT / "runtime/bin/run-retroarch.sh"
+with tempfile.TemporaryDirectory(prefix="flycast launch ") as temp:
+    fixture = Launcher(Path(temp), launcher)
+    fixture.frontend.write_text("ee_audio_device=1,0\nglobal.showFPS=1\n")
+    card_bios = fixture.tf / "EmuELEC/bios"
+    direct = fixture.touch(fixture.tf / "EmuELEC/cores/flycast_naomi_libretro.so")
+    cache = fixture.touch(fixture.storage / "ee/core-cache/flycast_naomi_libretro.so")
+    builtin = fixture.runtime / "lib/libretro/flycast_naomi_libretro.so"
+    profile = fixture.overrides / "Flycast"
 
-start = launcher.index("# Keep compatibility saves isolated after RetroArch reloads core overrides.")
-end = launcher.index("# End compatibility override save isolation.", start)
-isolation = launcher[start:end]
-with tempfile.TemporaryDirectory(prefix="naomi override ") as temp:
-    home = Path(temp)
-    profile = home / ".config/retroarch/config/Flycast/naomi.cfg"
-    profile.parent.mkdir(parents=True)
-    profile.write_text('audio_latency = "96"\n')
-    env = dict(os.environ, CORE_SOURCE="builtin-naomi-audio", HOME_ROOT=str(home), STORAGE_ROOT="/test/storage")
-    for _ in range(2):
-        subprocess.check_call(["sh", "-c", isolation], env=env)
-    cfg = profile.read_text()
-    assert cfg.count('savefile_directory =') == 1 and cfg.count('savestate_directory =') == 1, cfg
-    assert '/test/storage/savefiles/naomi-audio' in cfg and 'audio_latency = "96"' in cfg, cfg
-    profile.write_text('savefile_directory = "/custom/saves"\nsavestate_directory = "/custom/states"\n')
-    subprocess.check_call(["sh", "-c", isolation], env=env)
-    assert '/custom/saves' in profile.read_text() and '/test/storage' not in profile.read_text()
-    profile.unlink()
-    env["CORE_SOURCE"] = "builtin"
-    subprocess.check_call(["sh", "-c", isolation], env=env)
-    assert not profile.exists()
-print("NAOMI override isolation: 3 cases passed; user paths preserved")
+    def launch(game, save_subdir="", tf=False, tf_core="", fallback_bios=False):
+        roms = fixture.tf / "EmuELEC/roms" if tf else fixture.storage / "roms"
+        rom = fixture.touch(roms / game)
+        result, session = fixture.launch("flycast_naomi", rom, tf_core=tf_core)
+        bios = card_bios if tf and not fallback_bios else fixture.storage / "roms/bios"
+        source = {direct: "direct-tf", cache: "tf-cache"}.get(tf_core,
+                 "builtin-naomi-audio" if save_subdir == "naomi-audio" else "builtin")
+        assert f"core source={source} path={tf_core or builtin}\n" in result.stderr, result.stderr
+        assert session["argv"][3:] == [str(tf_core or builtin), str(rom)], session
+        for phase in ("initial", "reloaded"):
+            cfg = session[phase]
+            assert cfg["system_directory"] == str(bios), cfg
+            assert cfg["audio_driver"] == "alsathread", cfg
+            if phase == "reloaded":
+                assert cfg["audio_latency"] == "96" and cfg["audio_volume"] == "-3.0", cfg
+                assert cfg["audio_sync"] == "true", cfg
+            assert cfg["audio_device"] == "hw:1,0" and cfg["fps_show"] == "true", cfg
+            for key, directory in (("savefile_directory", "savefiles"), ("savestate_directory", "savestates")):
+                assert cfg[key] == str(fixture.storage / directory / save_subdir), cfg
+                assert Path(cfg[key]).is_dir(), cfg
+        return session
 
-with tempfile.TemporaryDirectory(prefix="aw override ") as temp:
-    env = dict(os.environ, CORE_SOURCE="builtin-naomi-audio", HOME_ROOT=temp, STORAGE_ROOT="/test/storage", ROM="/test/storage/roms/atomiswave/kofxi.zip", TF_MOUNT="/media/emuelec-tf")
-    subprocess.check_call(["sh", "-c", isolation], env=env)
-    profile=Path(temp)/".config/retroarch/config/Flycast/atomiswave.cfg"
-    assert profile.exists() and '/savefiles/naomi-audio' in profile.read_text()
-    assert not profile.with_name('naomi.cfg').exists()
-print("Atomiswave override: correct directory profile and isolated saves")
+    session = launch("naomi/example.zip", "naomi-audio")
+    assert session["overrides"] == ["Flycast"], session
+    session = launch("naomi/nested/game.zip", "naomi-audio")
+    assert session["overrides"] == ["Flycast"], session
+    launch("atomiswave/kofxi.zip", "naomi-audio", tf=True, fallback_bios=True)
+    card_bios.mkdir()
+    launch("naomi/another.zip", "naomi-audio", tf=True)
+    launch("dreamcast/game.cdi", "dreamcast-flycast")
+    launch("dreamcast/game.chd", "dreamcast-flycast", tf=True)
+    print("PASS: built-in NAOMI/Atomiswave and Dreamcast keep separate save roots and TF BIOS fallback")
 
-with tempfile.TemporaryDirectory(prefix="dc override ") as temp:
-    env = dict(os.environ, CORE_SOURCE="builtin", FLYCAST_DC="true", HOME_ROOT=temp,
-               STORAGE_ROOT="/test/storage", ROM="/test/storage/roms/dreamcast/game.cdi", TF_MOUNT="/media/emuelec-tf")
-    for _ in range(2):
-        subprocess.check_call(["sh", "-c", isolation], env=env)
-    profile = Path(temp)/".config/retroarch/config/Flycast/dreamcast.cfg"
-    cfg = profile.read_text()
-    assert cfg.count('savefile_directory =') == 1 and cfg.count('savestate_directory =') == 1
-    assert '/savefiles/dreamcast-flycast' in cfg and '/savestates/dreamcast-flycast' in cfg
-    profile.write_text('savefile_directory = "/custom/dc"\nsavestate_directory = "/custom/states"\n')
-    subprocess.check_call(["sh", "-c", isolation], env=env)
-    assert '/test/storage' not in profile.read_text()
-print("Dreamcast override: independent Flycast save paths, idempotent, custom paths preserved")
+    # Launches using the same content directory must not inherit compatibility
+    # paths from earlier built-in launches via a mutated shared override.
+    launch("naomi/another.zip", tf=True, tf_core=direct)
+    launch("atomiswave/kofxi.zip", tf=True, tf_core=cache)
+    packaged = fixture.defaults / "Flycast/Flycast.cfg"
+    assert (profile / packaged.name).read_bytes() == packaged.read_bytes()
+    for system in ("naomi", "atomiswave", "dreamcast"):
+        assert not (profile / f"{system}.cfg").exists()
+    assert (profile / "Flycast.opt").is_file()
+    print("PASS: direct/cached explicit TF cores retain ordinary arcade save roots after built-in launches")
+
+    fixture.audio.write_text("state: RUNNING\n")
+    rom = fixture.storage / "roms/naomi/example.zip"
+    _, busy = fixture.launch("flycast_naomi", rom)
+    assert all(busy[phase]["audio_driver"] == "null" for phase in ("initial", "reloaded")), busy
+    fixture.audio.write_text("closed\n")
+
+    custom_save = fixture.storage / "custom-saves"
+    custom_state = fixture.storage / "custom-states"
+    custom = (f'audio_latency = "72"\nsavefile_directory = "{custom_save}"\n'
+              f'savestate_directory = "{custom_state}"\n')
+    custom_save.mkdir()
+    custom_state.mkdir()
+    (profile / "naomi.cfg").write_text(custom)
+    rom = fixture.storage / "roms/naomi/example.zip"
+    _, session = fixture.launch("flycast_naomi", rom)
+    assert session["reloaded"]["savefile_directory"] == str(custom_save), session
+    assert session["reloaded"]["savestate_directory"] == str(custom_state), session
+    assert session["reloaded"]["audio_latency"] == "72", session
+    assert session["reloaded"]["audio_volume"] == "-3.0", session
+    assert (profile / "naomi.cfg").read_text() == custom
+    print("PASS: launcher does not overwrite existing user-selected save paths or audio tuning")

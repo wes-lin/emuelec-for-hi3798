@@ -1,0 +1,6 @@
+#!/bin/sh
+# Apply the system hostname before networking and Samba start. Samba resolves
+# its own name during SMB negotiation; /etc/hosts keeps that lookup local.
+IFS= read -r name < /etc/hostname || exit 1
+case "$name" in ''|*[!a-zA-Z0-9.-]*) exit 1 ;; esac
+hostname "$name"

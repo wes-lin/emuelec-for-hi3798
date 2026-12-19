@@ -1,6 +1,6 @@
 # SDK scope, provenance, and publication boundary
 
-This workspace records the HiSTBLinux SDK as a Git submodule at commit
+For the legacy 4.4 workflow, this workspace records the HiSTBLinux SDK as a Git submodule at commit
 `fd20f78ab02934e71474dbb1d933c6ec911b01c9`. The SDK is fetched directly from
 its public upstream repository. Its files are not copied into this project's
 Git object database and are not relicensed under 0BSD.
@@ -18,7 +18,7 @@ replace sample material with production credentials, do not commit generated
 keys, and do not publish device-unique data. Review the SDK's own terms before
 redistributing it or any vendor binaries.
 
-The supported workflow changes only a few SDK worktree files: `cfg.mak` is
+The 4.4 workflow changes SDK integration files: `cfg.mak` is
 regenerated from the pinned board config with the target-specific rootfs size
 (MV100: p9 / 6846 MiB, MV200: p7 / 512 MiB), `rootbox.mak` receives a
 target-owned patch to compose the EmuELEC overlay
@@ -32,29 +32,19 @@ access or flash a device.
 
 ## 6.12 kernel series
 
-The MV200 target can build against a second, side-by-side SDK tree containing
-the ported `linux-6.12.y` kernel
-(`HiSTBLinuxV100R005C00SPC060-6.12`). It is selected with
-`HISTB_KERNEL_SERIES=6.12` plus `HISTB_SDK_ROOT` pointing at that tree; the
-default remains `4.4` with the pinned submodule, and MV100 rejects `6.12`.
+For MV200, the [unified build](BUILD.md#mv200--linux-612) delegates to the
+side-by-side `HiSTBLinuxV100R005C00SPC060-6.12` SDK. This SDK is not the pinned
+submodule, and the build does not fetch or initialize it. MV100 remains 4.4-only.
 
-With `6.12` the integration step installs `emmc_bootargs-6.12.txt` (the device
-tree reserves MMZ, so no `mmz=` argument), and the pipeline builds
-`hi_kernel.bin` from `source/kernel/linux-6.12.y`. Kernel and module outputs
-stay under `${HISTB_WORK_ROOT}/build/kernel-612/`, outside the vendor `out/`
-tree, so an SDK rebuild cannot silently substitute a 4.4 kernel for a matched
-6.12 pair. The kernel release and module vermagic are audited before the
-modules are copied into `/kmod`.
+The SDK owns the `histb-common-v1` kernel, DTB, modules, firmware, fastboot,
+and bootargs, and produces and validates them as a matched set. The device
+tree reserves MMZ, so the 6.12 bootargs do not need `mmz=`. EmuELEC stages
+the common artifacts and checks the matching kernel release and module
+vermagic before assembling `/kmod`; it no longer builds a separate kernel
+or owns a competing 6.12 bootargs template.
 
-The 6.12 tree stays SDK-owned: the board configuration is not replaced, but two
-rootfs facts are pinned to the profile because they decide the image the build
-emits and the table HiBurn loads. `make extfs` takes both the ext4 size and the
-`rootfs_<size>M.ext4` filename from `CFG_HI_EMMC_ROOTFS_SIZE`, so a stale value
-produces an image `env.sh` never looks for; and
-`configs/hi3798mv200/prebuilts/emmc_partitions.xml` is copied verbatim into the
-partition package, so its rootfs `Length`/`SelectFile` must match too. Only
-those keys and that one row are rewritten.
-
-The 6.12 SDK tree is not part of the pinned submodule and is not downloaded by
-this project's bootstrap; place it inside `HISTB_WORK_ROOT` yourself and do not
-commit its output, generated images or vendor binaries here.
+EmuELEC still assembles its BusyBox rootfs with the SDK extfs tooling and
+keeps the rootfs size and eMMC partition description aligned. The SDK image
+packager consumes the audited rootfs and common platform artifacts; any
+requested ROMs are added only to the separate USB/TF whole-disk output.
+Do not commit build outputs, vendor binaries, or device backups here.

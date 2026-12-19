@@ -1,15 +1,17 @@
 # TF 卡使用说明
 
-这份说明只涉及游戏、BIOS、配置和模拟器核心文件。系统不会格式化 TF 卡，
-不会修改分区表，也不会向内置 eMMC 的其他分区写入这些内容。
+这份说明只涉及用作**资料卡**的 TF 卡。资料卡挂载不会格式化卡或修改分区表，
+也不会把这些内容写入内置 eMMC 的其他分区。若把 6.12 整盘镜像写到 TF 用作
+系统盘，那是另一套流程：镜像自带分区表、首次启动可扩展 p2，内置列表的游戏目录
+仍是 `/storage/roms`，不是 `TF Card -` 路径。见[统一构建](BUILD.md#mv200--linux-612)。
 
 ## 支持范围
 
 - 首选 ext4；FAT32 也支持；exFAT 只有在当前内核列出 exFAT 支持时才会挂载。
 - 开机前插卡是正式支持路径。运行中插入后可执行
   `/usr/bin/histb-tf-storage rescan`，然后重启 EmulationStation 让它重新扫描。
-- 稳定挂载点是 `/media/emuelec-tf`，但设备名不会永久写死为
-  `/dev/mmcblk1`。
+- 默认前端使用固定挂载点 `/media/emuelec-tf`；不支持改动该挂载点。
+  设备名则不会永久写死为 `/dev/mmcblk1`。
 - 配置了 UUID 时按 UUID 选择；否则可按标签选择。两者都没有时，仅接受内核
   明确报告为 `SD` 的唯一外置分区。
 - 内置 rootfs 所在的 eMMC 父设备会被明确排除。多个外置分区同时匹配时拒绝
@@ -24,9 +26,9 @@
 `EmuELEC` 整个复制到 TF 卡根目录即可。随后自行创建 `bios/`、`roms/` 并加入
 自己合法持有的文件。
 
-仓库内另提交了一份 `tf-card/EmuELEC` 快照，它是 **MV100（32 位 ARM）** 构建的；
-Hi3798MV200 是 AArch64，必须使用自己构建生成的 `artifacts/tf-card/EmuELEC`，
-不能把 32 位核心混入 MV200 的卡。
+仓库内另提交了一份 **MV100（32 位 ARM）历史 10 核心快照** `tf-card/EmuELEC`。
+其清单按该快照单独验证，不是当前构建核心清单；Hi3798MV200 是 AArch64，必须
+使用自己构建生成的 `artifacts/tf-card/EmuELEC`，不能混用 32 位核心。
 
 最终结构如下：
 
@@ -40,6 +42,7 @@ EmuELEC/
 │   ├── megadrive/
 │   ├── pce/
 │   ├── psx/
+│   ├── n64/              （仅 MV200）
 │   ├── dreamcast/
 │   ├── arcade/
 │   ├── fbneo/
@@ -57,9 +60,17 @@ EmuELEC/
 └── licenses/
 ```
 
-不要把商业 ROM 或版权不明 BIOS 提交到 Git。PSX 的 `.cue` 文件必须正确引用
+Nintendo 64（MV200）支持 `.z64`、`.n64`、`.v64`，不需要额外 BIOS。请先解压游戏。
+系统盘使用 `/storage/roms/n64/`，资料卡使用 `EmuELEC/roms/n64/`。
+
+不要把商业 ROM 或版权不明 BIOS 提交到 Git。PS1（PCSX-ReARMed）支持 `.chd`、`.CHD`，
+系统盘放在 `/storage/roms/psx/`，资料卡放在 `EmuELEC/roms/psx/`。如使用外置核心，
+该核心也必须编入 CHD 解码支持。PSX 的 `.cue` 文件必须正确引用
 同目录中的数据轨文件；`arcade`/`mame` 的 ROM 集要与 MAME 2003-Plus 兼容，
 `fbneo`/`pgm`/`pgm2` 的 ROM 集要与本配方固定的 FinalBurn Neo 版本兼容。
+系统盘上的 `Arcade (FinalBurn Neo)` 读取 `/storage/roms/fbneo`，与资料卡的
+`EmuELEC/roms/fbneo` 分开扫描。两者都用 FinalBurn Neo；内置和 TF 的 `Arcade`
+仍用 MAME 2003-Plus。内置和 TF 的 PGM2 条目都使用 `pgm2` 主题。
 
 建议把卷标设置为 `EMUELEC`。也可以在目标系统的
 `/etc/default/histb-tf-storage` 中设置：
@@ -118,7 +129,7 @@ sha256sum *_libretro.so > cores.sha256
 
 选择器会逐项检查：
 
-1. 文件名属于 12 个支持核心之一；
+1. 文件名属于运行时支持的核心清单；
 2. `cores.sha256` 中恰好有一条对应记录且内容哈希相同；
 3. 文件 ABI 与运行中的系统一致（MV100：32 位 little-endian ARM ELF 且无 hard-float
    标志；MV200：64 位 little-endian AArch64 ELF）；

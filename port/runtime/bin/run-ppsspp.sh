@@ -45,7 +45,9 @@ for pair in SAVEDATA:savefiles PPSSPP_STATE:savestates SCREENSHOT:screenshots; d
         ln -s "$STORAGE_ROOT/$directory/psp" "$CONFIG/PSP/$name"
     fi
 done
-for file in ppsspp.ini controls.ini; do
+# Seed shipped defaults only when the user has no file yet; never rewrite an
+# existing configuration, so hand-tuned settings always win.
+for file in ppsspp.ini controls.ini UCUS98737_ppsspp.ini; do
     if [ ! -f "$CONFIG/PSP/SYSTEM/$file" ]; then
         cp "$RUNTIME_ROOT/etc/ppsspp/$file" "$CONFIG/PSP/SYSTEM/$file"
     fi

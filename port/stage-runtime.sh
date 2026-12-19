@@ -52,7 +52,7 @@ CORE_NAMES=(
   pcsx_rearmed fbneo mame2003_plus
 )
 if [[ "${HISTB_TARGET}" == mv200 ]]; then
-  CORE_NAMES+=(flycast_naomi)
+  CORE_NAMES+=(flycast_naomi parallel_n64)
 fi
 # This Flycast build uses port-owned metadata files. Other cores must come from the
 # pinned archive: a missing file there is a recipe drift, not a fallback case.
@@ -190,8 +190,13 @@ THEME_SOURCE="${THEME_WORK}/${THEME_SOURCE_NAME}"
   echo "theme archive is missing its top-level theme.xml" >&2
   exit 1
 }
+# Alekfull-NX has distinct PGM2 artwork but only one IGS PGM logo.
+if [[ ! -f "${THEME_SOURCE}/assets/logos2/pgm2.png" ]]; then
+  install -m 0644 "${THEME_SOURCE}/assets/logos2/pgm.png" \
+    "${THEME_SOURCE}/assets/logos2/pgm2.png"
+fi
 # Every <theme> name used by es_systems.cfg must resolve to an independent
-# logo and background; arcade/fbneo/mame deliberately map to different assets.
+# asset path; arcade/fbneo/mame deliberately map to different assets.
 for theme_system in ${HISTB_THEME_SYSTEMS}; do
   for theme_asset in "assets/logos2/${theme_system}.png" \
                      "assets/arts/${theme_system}.jpg"; do
@@ -239,6 +244,7 @@ Pinned commit: 9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f
 - Removed splash.xml so EmulationStation shows the built-in EmuELEC splash
   screen (bin/resources/splash_emuelec.svg) instead of the theme splash art.
   gamesplash.xml is kept for the in-game loading screen.
+- Reused the IGS PGM logo for PGM2, retaining upstream's separate PGM2 background.
 Everything else, including the upstream readme.txt licence, is unmodified.
 EOF
 
@@ -260,12 +266,41 @@ install -m 0755 "${RUNTIME_SOURCE}/bin/histb-controller-db-select" \
 install -m 0755 "${RUNTIME_SOURCE}/bin/run-retroarch.sh" \
   "${OVERLAY}/bin/run-retroarch.sh"
 if [[ "${HISTB_TARGET}" == mv200 ]]; then
+  # ---- PPSSPP
   for required in bin/PPSSPPSDL bin/histb-fb-alpha share/ppsspp/assets/ppge_atlas.zim share/licenses/ppsspp/sources.json; do
     [[ -f "${OVERLAY}/${required}" ]] || { echo "missing PSP runtime: ${required}" >&2; exit 1; }
   done
   install -m 0755 "${RUNTIME_SOURCE}/bin/run-ppsspp.sh" "${OVERLAY}/bin/run-ppsspp.sh"
   install -d "${OVERLAY}/etc/ppsspp"
   install -m 0644 "${RUNTIME_SOURCE}/etc/ppsspp/"* "${OVERLAY}/etc/ppsspp/"
+
+  # ---- Ports dispatcher (shared by every Ports entry)
+  [[ -f "${RUNTIME_SOURCE}/bin/ports-launch.sh" ]] || {
+    echo "missing Ports dispatcher: ${OVERLAY}/bin/ports-launch.sh" >&2
+    exit 1
+  }
+  install -m 0755 "${RUNTIME_SOURCE}/bin/ports-launch.sh" "${OVERLAY}/bin/ports-launch.sh"
+
+  # ---- SDLPAL (Sword and Fairy)
+  for required in bin/sdlpal share/licenses/sdlpal/LICENSE share/licenses/sdlpal/BUILD-INFO; do
+    [[ -f "${OVERLAY}/${required}" ]] || {
+      echo "missing SDLPAL runtime input: ${OVERLAY}/${required}" >&2
+      echo "run components/build-sdlpal.sh first" >&2
+      exit 1
+    }
+  done
+
+  # ---- reVC (Grand Theft Auto: Vice City), a self-contained port folder
+  for required in share/ports/revc/reVC share/ports/revc/revc.sh \
+                  share/ports/revc/lib/libSDL2-2.0.so.0 \
+                  share/ports/revc/lib/libopenal.so.1 \
+                  share/licenses/revc/BUILD-INFO; do
+    [[ -f "${OVERLAY}/${required}" ]] || {
+      echo "missing reVC runtime input: ${OVERLAY}/${required}" >&2
+      echo "run components/build-revc.sh first" >&2
+      exit 1
+    }
+  done
 fi
 # Share the exact base version with both old and current ES file interfaces.
 install -m 0644 "${SCRIPT_DIR}/rootfs-overlay/usr/config/EE_VERSION" \
@@ -275,17 +310,21 @@ install -m 0644 "${SCRIPT_DIR}/retroarch-histb.cfg" \
 install -d "${OVERLAY}/share/certs"
 install -m 0644 "${CA_BUNDLE_SOURCE}" "${OVERLAY}/share/certs/cacert.pem"
 install -d "${OVERLAY}/etc/retroarch-core-defaults"
+# Remove obsolete packaged 64 ms overrides when reusing a staged runtime.
+# Never remove a user's /storage overrides.
+rm -f -- "${OVERLAY}/etc/retroarch-core-defaults/Flycast/"{atomiswave,naomi,dreamcast}.cfg
 cp -a "${RUNTIME_SOURCE}/etc/retroarch-core-defaults/." \
   "${OVERLAY}/etc/retroarch-core-defaults/"
 install -m 0644 "${RUNTIME_SOURCE}/etc/emulationstation/es_systems.cfg" \
   "${OVERLAY}/etc/emulationstation/es_systems.cfg"
-# PPSSPP is an MV200 standalone component; do not advertise it on MV100.
+# Omit the MV200-only systems and core settings on MV100.
 if [[ "${HISTB_TARGET}" != mv200 ]]; then
+  rm -f -- "${OVERLAY}/etc/retroarch-core-defaults/ParaLLEl N64/"{"ParaLLEl N64.opt","Super Smash Bros. (USA).opt"}
   python3 - "${OVERLAY}/etc/emulationstation/es_systems.cfg" <<'PYPSP'
 import sys,xml.etree.ElementTree as ET
 p=sys.argv[1];tree=ET.parse(p);root=tree.getroot()
 for system in list(root):
-    if system.findtext('name') in ('psp','tf-psp','dreamcast','tf-dreamcast','naomi','tf-naomi','atomiswave','tf-atomiswave'):root.remove(system)
+    if system.findtext('name') in ('n64','tf-n64','psp','tf-psp','dreamcast','tf-dreamcast','naomi','tf-naomi','atomiswave','tf-atomiswave'):root.remove(system)
 tree.write(p,encoding='utf-8',xml_declaration=True)
 PYPSP
 fi
@@ -409,6 +448,9 @@ sdl_gamecontrollerdb=af76f5b56a180aabf3553a8b2b1c0bb7022a3274
 EOF
 {
   printf 'kernel_series=%s\n' "${HISTB_KERNEL_SERIES}"
+  if [[ "${HISTB_TARGET}" = mv200 ]]; then
+    printf 'parallel_n64=df52ac47ba39cc9708ce493cd046950d8a51c886\n'
+  fi
   if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
     printf 'kernel_release=%s\n' "${HISTB_KERNEL_612_RELEASE}"
     if [[ -f "${HISTB_KERNEL_612_IMAGE}" ]]; then
@@ -427,6 +469,14 @@ renderer=GLES2-SDL-Mali-fbdev
 binary_sha256=$(sha256sum "${OVERLAY}/bin/PPSSPPSDL" | awk '{print $1}')
 PSPINFO
   printf 'ppsspp=1.13.2@9fe6338e3bf397f8a009a51a282c139dfa180eb6\n' >> "${OVERLAY}/BUILD-INFO"
+  printf 'revc=%s@%s\n' \
+    "$(sed -n 's/^version=//p' "${OVERLAY}/share/licenses/revc/BUILD-INFO")" \
+    "$(sed -n 's/^revision=//p' "${OVERLAY}/share/licenses/revc/BUILD-INFO")" \
+    >> "${OVERLAY}/BUILD-INFO"
+  printf 'sdlpal=%s@%s\n' \
+    "$(sed -n 's/^version=//p' "${OVERLAY}/share/licenses/sdlpal/BUILD-INFO")" \
+    "$(sed -n 's/^revision=//p' "${OVERLAY}/share/licenses/sdlpal/BUILD-INFO")" \
+    >> "${OVERLAY}/BUILD-INFO"
 fi
 
 echo "Runtime launchers and minimum configuration staged at ${OVERLAY}"

@@ -71,7 +71,17 @@ start_dropbear()
         chmod 0600 "${HOST_KEY}"
         sync
     fi
-    if ! "${DROPBEAR}" ${PASSWORD_ARGS} -P "${PID_FILE}" -r "${HOST_KEY}" -p "${BIND_ADDRESS}:22"; then
+    # -z disables Dropbear's default DSCP/QoS tagging of the SSH data stream.
+    # Since upstream 2022.82 Dropbear marks interactive/handshake packets with
+    # AF21 (IP_TOS 0x48, see src/netio.c); switches and routers that police
+    # unknown QoS classes drop those frames, so the listener is up and the
+    # board can even ssh to its own LAN address, while every remote client sees
+    # a bare SYN timeout with RetransSegs climbing.  The marker is per
+    # connection, which is why 445, 1234 and 23 (which do not tag) stayed
+    # reachable and only port 22 broke.  Measured on MV200: identical binary and
+    # port, `nc -l -p 22` connectable, dropbear without -z not.  -z is the
+    # upstream escape hatch added in 2022.83 for exactly this case.
+    if ! "${DROPBEAR}" ${PASSWORD_ARGS} -z -P "${PID_FILE}" -r "${HOST_KEY}" -p "${BIND_ADDRESS}:22"; then
         log_message "HiSTB SSH unavailable: Dropbear failed to start"
         return 0
     fi

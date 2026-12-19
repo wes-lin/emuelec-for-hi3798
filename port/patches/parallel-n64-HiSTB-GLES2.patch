@@ -1,0 +1,29 @@
+--- a/libretro/glsm/glsm.c
++++ b/libretro/glsm/glsm.c
+@@ -3438,6 +3438,17 @@
+    return hw_render.get_proc_address(sym);
+ }
+ 
++/* The Mali-450 EGL loader only exposes extension entry points through
++ * eglGetProcAddress. Resolve missing core GLES2 exports at context reset. */
++#include <dlfcn.h>
++static retro_proc_address_t histb_gl_proc(const char *name)
++{
++   retro_proc_address_t proc = hw_render.get_proc_address(name);
++   if (!proc)
++      proc = (retro_proc_address_t)dlsym(NULL, name); /* glibc RTLD_DEFAULT */
++   return proc;
++}
++
+ extern void initGLFunctions();
+ bool glsm_ctl(enum glsm_state_ctl state, void *data)
+ {
+@@ -3462,7 +3473,7 @@
+          }
+          break;
+       case GLSM_CTL_STATE_CONTEXT_RESET:
+-         rglgen_resolve_symbols(hw_render.get_proc_address);
++         rglgen_resolve_symbols(histb_gl_proc);
+ #ifdef HAVE_GLIDEN64
+          initGLFunctions();
+ #endif

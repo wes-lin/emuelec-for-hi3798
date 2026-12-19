@@ -10,7 +10,7 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010
   mednafen_pce_fast pcsx_rearmed fbneo mame2003_plus
 )
-if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi); fi
+if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi parallel_n64); fi
 
 bash -n "${HISTB_DIR}/components/build-libretro-cores.sh" \
   "${HISTB_DIR}/components/build-retroarch.sh" \
@@ -49,6 +49,11 @@ grep -aFq 'HISTB_GAMECONTROLLERDB' "${ES_BINARY}"
 grep -aFq 'SDL controller mappings from' "${ES_BINARY}"
 grep -aFq 'Built: Oct 20 2021' "${RETROARCH_BINARY}"
 grep -aFq 'Oct 20 2021' "${PCSX_BINARY}"
+# PCSX advertises chd even without libchdr; check the decoder, not the extension string.
+grep -aFq 'MComprHD' "${PCSX_BINARY}" || {
+  echo 'PCSX-ReARMed lacks CHD support; rebuild the core without reusing the old binary' >&2
+  exit 1
+}
 for binary in "${RETROARCH_BINARY}" "${PCSX_BINARY}"; do
   unexpected_dates="$(
     grep -aoE '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ 0-9][0-9] [0-9]{4}' \
@@ -252,6 +257,23 @@ if grep -Fq -- $'+\tenvironCallback(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO' \
   exit 1
 fi
 
+# NDS ships no touchscreen and the provisioned pads have no mouse, so the
+# shipped melonDS defaults must be driveable with a gamepad alone: the two
+# screens sit side by side as equal 960x720 panes (both stay large and nothing
+# is wasted, unlike a hybrid layout whose unused half-pane shows as black), and
+# "Joystick" maps the touch pointer to the right stick + R3.
+# "Mouse" (the upstream default) leaves the touch screen unusable here.
+MELONDS_OPT="${HISTB_DIR}/runtime/etc/retroarch-core-defaults/melonDS/melonDS.opt"
+grep -Fxq 'melonds_screen_layout = "Left/Right"' "${MELONDS_OPT}"
+grep -Fxq 'melonds_touch_mode = "Joystick"' "${MELONDS_OPT}"
+# melonDS has no usable GL renderer on the Mali-450 (GLES 2.0 only); the
+# software renderer must stay selected or the core fails to initialise video.
+grep -Fxq 'melonds_threaded_renderer = "enabled"' "${MELONDS_OPT}"
+if grep -Fxq 'melonds_opengl_renderer = "enabled"' "${MELONDS_OPT}"; then
+  echo "melonDS must not default to the OpenGL renderer on MV200/MV100" >&2
+  exit 1
+fi
+
 grep -Fq 'EmulationStation-OptionalSplash-HiSTB.patch' "${HISTB_DIR}/components/build-emulationstation.sh"
 grep -Fq 'path == ":/splash.xml" || path == ":/gamesplash.xml"' \
   "${HISTB_DIR}/patches/EmulationStation-OptionalSplash-HiSTB.patch"
@@ -277,12 +299,14 @@ expected = {
     "megadrive": "picodrive",
     "pce": "mednafen_pce_fast",
     "psx": "pcsx_rearmed",
+    "n64": "parallel_n64",
     "psp": "ppsspp",
     "dreamcast": "flycast_naomi",
     "naomi": "flycast_naomi",
     "atomiswave": "flycast_naomi",
     "arcade": "mame2003_plus",
     "cps1": "fbneo", "cps2": "fbneo", "cps3": "fbneo", "neogeo": "fbneo",
+    "fbneo": "fbneo",
     "mame": "mame2003_plus",
     "pgm": "fbneo",
     "pgm2": "fbneo",
@@ -295,6 +319,7 @@ expected = {
     "tf-megadrive": "picodrive",
     "tf-pce": "mednafen_pce_fast",
     "tf-psx": "pcsx_rearmed",
+    "tf-n64": "parallel_n64",
     "tf-psp": "ppsspp",
     "tf-dreamcast": "flycast_naomi",
     "tf-naomi": "flycast_naomi",
@@ -306,6 +331,8 @@ expected = {
     "tf-pgm2": "fbneo",
     "tf-nesh": "fceumm",
     "tf-famicom": "fceumm",
+    "ports": "ports",
+    "tf-ports": "ports",
 }
 root = ET.parse(sys.argv[1]).getroot()
 systems = {node.findtext("name"): node for node in root.findall("system")}
@@ -315,6 +342,8 @@ for name, core in expected.items():
     command = systems[name].findtext("command") or ""
     if core == "ppsspp":
         wanted = "run-ppsspp.sh %ROM%"
+    elif core == "ports":
+        wanted = "ports-launch.sh %ROM%"
     elif core is None:
         wanted = '/bin/sh %ROM%'
     else:
@@ -322,6 +351,10 @@ for name, core in expected.items():
     if wanted not in command:
         raise SystemExit(f"{name}: missing command fragment {wanted!r}")
     path = systems[name].findtext("path") or ""
+    if name in ("psx", "tf-psx"):
+        extensions = (systems[name].findtext("extension") or "").split()
+        if not {".chd", ".CHD", ".cue", ".bin", ".m3u"}.issubset(extensions):
+            raise SystemExit(f"{name}: missing PS1 disc extensions")
     if name.startswith("tf-") and not path.startswith("/media/emuelec-tf/EmuELEC/roms/"):
         raise SystemExit(f"{name}: TF path is not below the stable mount: {path!r}")
 
@@ -330,9 +363,10 @@ for name, core in expected.items():
 # the internal-card mapping on purpose).
 theme_map = {
     "arcade": "arcade", "tf-arcade": "arcade",
-    "tf-fbneo": "fbneo",
+    "fbneo": "fbneo", "tf-fbneo": "fbneo",
     "mame": "mame", "tf-mame": "mame",
     "pgm": "pgm", "tf-pgm": "pgm",
+    "pgm2": "pgm2", "tf-pgm2": "pgm2",
 }
 for name, wanted_theme in theme_map.items():
     actual_theme = systems[name].findtext("theme")
@@ -345,4 +379,4 @@ PY
 python3 -B "${SCRIPT_DIR}/test-es-command-argv.py" \
   "${HISTB_DIR}/runtime/etc/emulationstation/es_systems.cfg"
 
-printf '%s\n' 'PASS: twelve-core build, package, launcher, ES mappings, and controller profiles'
+printf 'PASS: %s-core build, package, launcher, ES mappings, and controller profiles\n' "${#CORE_NAMES[@]}"

@@ -43,6 +43,20 @@ with tempfile.TemporaryDirectory(prefix='histb-samba-') as work:
     env['HISTB_STORAGE_ROOT'] = '/'
     assert run('enable').returncode != 0
 
+# Exercise first-use seeding without launching daemons or touching /etc.
+with tempfile.TemporaryDirectory() as work:
+    root = Path(work)
+    seed = root/'hash'
+    seed.write_text('0123456789abcdef' * 2 + '\n')
+    start = backend.index('seed_smbpasswd() {')
+    end = backend.index('\nstart_service()', start)
+    subprocess.run(['sh', '-eu', '-c', 'date() { echo 1700000000; }\n' +
+                    backend[start:end] + '\nseed_smbpasswd'], check=True,
+                   env=dict(os.environ, SAMBA_ROOT=str(root), SAMBA_ROOT_HASH_FILE=str(seed)))
+    account = root/'private/smbpasswd'
+    assert account.read_text().split(':')[-2] == 'LCT-6553F100'
+    assert account.stat().st_mode & 0o777 == 0o600
+
 patcher = port/'components/patch-es-samba.py'
 with tempfile.TemporaryDirectory() as work:
     source = Path(work)

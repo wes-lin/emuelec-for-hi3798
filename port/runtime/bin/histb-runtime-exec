@@ -142,9 +142,11 @@ require_any system libMali.so ${SYSTEM_MALI_CANDIDATES}
 LIBRARY_PATH=${SYSTEM_LIBRARY_PATH}
 if [ -r "${SYSTEM_ALSA_CONFIG}" ]; then
     export ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${SYSTEM_ALSA_CONFIG}}
+    export ALSA_CONFIG_DIR=${ALSA_CONFIG_DIR:-$(dirname "${SYSTEM_ALSA_CONFIG}")}
 elif [ -r "${RUNTIME_ROOT}/share/alsa/alsa.conf" ]; then
     # MV200 builds alsa-lib itself; the matching configuration is staged next
     # to the runtime because the vendor rootfs ships no /usr/share/alsa.
     export ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${RUNTIME_ROOT}/share/alsa/alsa.conf}
+    export ALSA_CONFIG_DIR=${ALSA_CONFIG_DIR:-${RUNTIME_ROOT}/share/alsa}
 fi
 exec "${LOADER}" --library-path "${LIBRARY_PATH}" "${PROGRAM}" "$@"

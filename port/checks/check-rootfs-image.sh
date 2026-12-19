@@ -30,7 +30,7 @@ CORE_NAMES=(
   fceumm gambatte gpsp mgba melonds picodrive snes9x2010 mednafen_pce_fast
   pcsx_rearmed fbneo mame2003_plus
 )
-if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi); fi
+if [[ "${HISTB_TARGET}" == mv200 ]]; then CORE_NAMES+=(flycast_naomi parallel_n64); fi
 
 case "${AUDIT_ROOT}" in "${HISTB_WORK_ROOT}/build/"*) ;; *)
   echo "unsafe rootfs audit directory: ${AUDIT_ROOT}" >&2
@@ -90,6 +90,8 @@ for retired in /usr/bin/batocera/batocera-store /usr/bin/batocera-store \
   fi
 done
 "${SCRIPT_DIR}/checks/check-ppsspp.sh" "${IMAGE_RUNTIME}"
+"${SCRIPT_DIR}/checks/check-sdlpal.sh" "${IMAGE_RUNTIME}"
+"${SCRIPT_DIR}/checks/check-revc.sh" "${IMAGE_RUNTIME}"
 [[ -x "${IMAGE_RUNTIME}/bin/emulationstation" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/retroarch" ]]
 [[ -f "${IMAGE_RUNTIME}/BUILD-INFO" ]]
@@ -219,10 +221,15 @@ rootfs_free_bytes=$((free_blocks * block_size))
 grep -qx "rootfs_partition_sha256=${rootfs_sha}" "${PACKAGE_RUNTIME}/BUILD-INFO"
 profile_count="$(find "${IMAGE_RUNTIME}/share/retroarch/autoconfig/sdl2" \
   -type f -name '*.cfg' | wc -l)"
-[[ "${profile_count}" = 83 ]] || {
+expected_profile_count="$(find "${PACKAGE_RUNTIME}/share/retroarch/autoconfig/sdl2" \
+  -type f -name '*.cfg' | wc -l)"
+[[ "${expected_profile_count}" -gt 0 && "${profile_count}" = "${expected_profile_count}" ]] || {
   echo "unexpected SDL2 controller profile count in rootfs: ${profile_count}" >&2
   exit 1
 }
+diff -u \
+  <(cd "${PACKAGE_RUNTIME}/share/retroarch/autoconfig/sdl2" && find . -type f -name '*.cfg' | LC_ALL=C sort) \
+  <(cd "${IMAGE_RUNTIME}/share/retroarch/autoconfig/sdl2" && find . -type f -name '*.cfg' | LC_ALL=C sort)
 
 dump_and_compare()
 {
@@ -246,6 +253,14 @@ dump_and_compare /etc/init.d/S90modules \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S90modules"
 dump_and_compare /etc/init.d/S94histb-fbcon \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S94histb-fbcon"
+dump_and_compare /etc/init.d/S80histb-hostname \
+  "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S80histb-hostname"
+for config in hostname hosts; do
+  destination="${AUDIT_ROOT}/integration/etc/${config}"
+  debugfs -R "dump -p /etc/${config} ${destination}" "${RAW_IMAGE}" >/dev/null 2>&1
+  cmp "${SCRIPT_DIR}/rootfs-overlay/etc/${config}" "${destination}"
+  integration_files_verified=$((integration_files_verified + 1))
+done
 dump_and_compare /etc/init.d/S81histb-network \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S81histb-network"
 dump_and_compare /etc/init.d/S82dropbear \
@@ -293,6 +308,24 @@ for helper in histb-emuelec-stop histb-emuelec-supervisor \
 done
 dump_and_compare /etc/init.d/S94histb-samba \
   "${SCRIPT_DIR}/rootfs-overlay/etc/init.d/S94histb-samba"
+# SMB must share the root credential instead of demanding a second password:
+# the image pre-seeds Samba's NT hash so a freshly written card can enable the
+# share without an interactive step.  Verify the seed shipped and that it is a
+# bare 32-hex-digit NT hash (no cleartext, no extra fields).
+SAMBA_SEED_DUMP="${AUDIT_ROOT}/integration/etc/samba/root-nt-hash"
+mkdir -p "$(dirname "${SAMBA_SEED_DUMP}")"
+if debugfs -R "dump -p /etc/samba/root-nt-hash ${SAMBA_SEED_DUMP}" \
+   "${RAW_IMAGE}" >/dev/null 2>&1 && [[ -s "${SAMBA_SEED_DUMP}" ]]; then
+  grep -Eq '^[0-9A-F]{32}$' "${SAMBA_SEED_DUMP}" || {
+    echo "Samba NT hash seed is not a bare 32-digit uppercase hex hash" >&2; exit 1;
+  }
+  grep -Fq 'seed_smbpasswd' "${AUDIT_ROOT}/integration/usr/bin/histb-samba" || {
+    echo 'histb-samba lost the seed_smbpasswd bootstrap path' >&2; exit 1;
+  }
+  grep -Fq '/etc/samba/root-nt-hash' "${AUDIT_ROOT}/integration/usr/bin/histb-samba" || {
+    echo 'histb-samba does not read the Samba NT hash seed' >&2; exit 1;
+  }
+fi
 for program in sbin/smbd sbin/nmbd bin/smbpasswd bin/testparm; do
   [[ -x "${IMAGE_RUNTIME}/${program}" ]] || {
     echo "missing Samba payload: ${program}" >&2; exit 1;

@@ -189,8 +189,7 @@ case "${HISTB_TARGET}" in
     HISTB_SDK_TARGET_CONFIG_REL=sdk-configs/hi3798mv200/hi3798mv2dmo_hi3798mv200_64bit_cfg.mak
     HISTB_SDK_TARGET_CONFIG_SHA256=2bacddef6697959cf3ae7b3a6dd2b4bf001516fa8e2d8d8f96847002d8bf5435
     HISTB_SDK_EMMC_PARTITIONS_SHA256=a6b01fdaef616f53f251d8de2f72eb3a0b4e9ce7db184bdd6b627a0be1268d7a
-    # 4.4 bootargs reserve MMZ with mmz=ddr,...; the 6.12 device tree reserves
-    # it instead, so that profile installs a different file (see below).
+    # 4.4 bootargs reserve MMZ with mmz=ddr,...; the 6.12 SDK owns its bootargs.
     HISTB_SDK_EMMC_BOOTARGS_REL=sdk-configs/hi3798mv200/emmc_bootargs.txt
     HISTB_SDK_EMMC_BOOTARGS_SHA256=7615d702dd5fa39226ff7c2e5ebc509c277b8a3a0ae87fe057de54bd4202b64e
     # SPC060-2 rootbox.mak differs from SPC050 (extra CFG_HI_ROOTFS_STRIP
@@ -226,8 +225,13 @@ case "${HISTB_KERNEL_SERIES}" in
       return 1
     fi
     HISTB_KERNEL_612=1
-    # Release string embedded in the kernel image and in every shipped .ko
-    # vermagic.  LOCALVERSION is what the kernel makefile appends to 6.12.0.
+    # Full runtime and theme plus at least 64 MiB free in the shared image.
+    # eMMC p7 starts at 46 MiB and extends to the end of the device.
+    HISTB_ROOTFS_SIZE_MIB=768
+    HISTB_ROOTFS_LOGICAL_SIZE=$((HISTB_ROOTFS_SIZE_MIB * 1024 * 1024))
+    HISTB_DISK_TOTAL_MIB=$((46 + HISTB_ROOTFS_SIZE_MIB))
+    # Release string embedded in the SDK kernel image and in every shipped
+    # module's vermagic.
     common_sdk="${HISTB_KERNEL_612_SDK:-${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}}"
     common_package="${HISTB_PLATFORM_WORK:-${common_sdk}/out/hi3798mv200_6.12/platform}/bookworm/kernel-candidate"
     if [[ -f "${common_package}/kernel-release.txt" ]]; then
@@ -235,18 +239,30 @@ case "${HISTB_KERNEL_SERIES}" in
     else
       HISTB_KERNEL_612_RELEASE="6.12.0-$(bash "${common_sdk}/scripts/kernel612/build/release-date.sh")"
     fi
-    HISTB_KERNEL_612_LOCALVERSION="${HISTB_KERNEL_612_RELEASE#6.12.0}"
     HISTB_KMOD_EXPECTED_KERNEL="${HISTB_KERNEL_612_RELEASE}"
-    # The 6.12 device tree reserves the MMZ window, so bootargs must not pass
-    # the 4.4 mmz=ddr,... parameter (the kernel would print it as unknown).
-    HISTB_SDK_EMMC_BOOTARGS_REL=sdk-configs/hi3798mv200/emmc_bootargs-6.12.txt
-    HISTB_SDK_EMMC_BOOTARGS_SHA256=1ce86cdb511ce22e8614d8439d75c4d786ccf4d07fa05255f0bcce71732a0cff
     ;;
   *)
     echo "unsupported HISTB_KERNEL_SERIES: ${HISTB_KERNEL_SERIES} (expected 4.4 or 6.12)" >&2
     return 1
     ;;
 esac
+
+# External media may need more room than the fixed eMMC rootfs partition.
+# Require an explicit disk-only build so this cannot enlarge an eMMC package.
+if [[ -n "${HISTB_EXTERNAL_ROOTFS_SIZE_MIB:-}" ]]; then
+  [[ "${HISTB_TARGET}" = mv200 && "${HISTB_KERNEL_612}" = 1 &&
+     "${HISTB_IMAGE_OUTPUTS:-}" = disk &&
+     "${HISTB_EXTERNAL_ROOTFS_SIZE_MIB}" =~ ^[1-9][0-9]{2,4}$ ]] || {
+    echo 'External rootfs size requires MV200 / 6.12 and disk-only output' >&2
+    return 1
+  }
+  [[ "${HISTB_EXTERNAL_ROOTFS_SIZE_MIB}" -ge 512 && "${HISTB_EXTERNAL_ROOTFS_SIZE_MIB}" -le 16384 ]] || {
+    echo 'External rootfs size must be between 512 and 16384 MiB' >&2
+    return 1
+  }
+  HISTB_ROOTFS_SIZE_MIB=${HISTB_EXTERNAL_ROOTFS_SIZE_MIB}
+  HISTB_ROOTFS_LOGICAL_SIZE=$((HISTB_ROOTFS_SIZE_MIB * 1024 * 1024))
+fi
 
 export HISTB_SOC HISTB_BOARD HISTB_TARGET HISTB_TARGET_ID
 export HISTB_KERNEL_SERIES HISTB_KERNEL_612
@@ -290,7 +306,7 @@ esac
 export HISTB_THEME_COMMIT="9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f"
 export HISTB_THEME_ARCHIVE_NAME="Alekfull-NX-${HISTB_THEME_COMMIT}.tar.gz"
 export HISTB_THEME_SOURCE_SHA256="a649ca0fe13529e911a7dc5d53c495811cdcb9fb036451da1ac0c11e776ecb7a"
-export HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine psx psp arcade fbneo mame pgm ports dreamcast naomi atomiswave"
+export HISTB_THEME_SYSTEMS="nes snes gb gba nds megadrive pcengine n64 psx psp arcade fbneo mame pgm pgm2 cps1 cps2 cps3 neogeo dreamcast naomi atomiswave ports"
 
 export HISTB_OUT_ROOT="$(readlink -m "${HISTB_OUT_ROOT:-${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}/out/${HISTB_SOC}/${HISTB_BOARD}}")"
 export HISTB_SDK_ROOT="$(readlink -m "${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}")"
@@ -305,9 +321,6 @@ if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
   export HISTB_KERNEL_612_SDK="$(readlink -m "${HISTB_KERNEL_612_SDK:-${HISTB_SDK_ROOT}}")"
   export HISTB_KERNEL_612_WORK="$(readlink -m "${HISTB_KERNEL_612_WORK:-${HISTB_WORK_ROOT}/build/kernel-612}")"
   export HISTB_KERNEL_612_IMAGE="${HISTB_KERNEL_612_WORK}/hi_kernel.bin"
-  export HISTB_KERNEL_612_UIMAGE="${HISTB_KERNEL_612_WORK}/uImage"
-  export HISTB_KERNEL_612_IMAGE_BIN="${HISTB_KERNEL_612_WORK}/Image"
-  export HISTB_KERNEL_612_DTB="${HISTB_KERNEL_612_WORK}/hi3798mv200-hisielec.dtb"
   export HISTB_KERNEL_612_KMOD="${HISTB_KERNEL_612_WORK}/kmod"
   # Package/manifest name, so a release cannot mix 4.4 and 6.12 artifacts.
   export HISTB_KERNEL_IMAGE="${HISTB_KERNEL_612_IMAGE}"
@@ -371,6 +384,12 @@ if [[ "${HISTB_ARCH_FLAGS}" == *softfp* ]]; then
   # The MV100 vendor binaries are ARM EABI5 softfp. Do not change this to
   # hard-float: it would compile but would not load against the vendor libs.
   :
+fi
+# The shared runtime is ABI-scoped and built independently of EmuELEC.
+if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+  export HISTB_RUNTIME_PREFIX="${HISTB_RUNTIME_PREFIX:-${HISTB_WORK_ROOT}/staging/runtime/mv200-vendor-glibc222}"
+  export HISTB_ALSA_INCLUDE="${HISTB_RUNTIME_PREFIX}/include"
+  export HISTB_ALSA_LIBRARY="${HISTB_RUNTIME_PREFIX}/lib/libasound.so"
 fi
 export CPPFLAGS="${CPPFLAGS:-} --sysroot=${HISTB_SYSROOT} -I${HISTB_VENDOR_INCLUDE}"
 export CFLAGS="${CFLAGS:-} ${HISTB_ARCH_FLAGS}"

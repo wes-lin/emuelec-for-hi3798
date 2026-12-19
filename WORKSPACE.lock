@@ -1,3 +1,5 @@
+# Legacy MV100 / Linux 4.4 bootstrap pins only.
+# MV200 / Linux 6.12 repositories are locked by histb-workspace/workspace.lock.json.
 # Machine-readable upstream lock used by scripts/bootstrap-workspace.sh.
 # Values intentionally contain no workstation-specific paths.
 #

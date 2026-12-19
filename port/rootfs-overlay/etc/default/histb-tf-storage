@@ -4,6 +4,7 @@
 : "${HISTB_TF_ENABLE:=1}"
 : "${HISTB_TF_UUID:=}"
 : "${HISTB_TF_LABEL:=}"
+# Leave this at the stock EmulationStation ROM scan path; other paths are rejected.
 : "${HISTB_TF_MOUNT:=/media/emuelec-tf}"
 
 # auto: direct-load a verified core from ext4; import verified FAT/exFAT cores

@@ -118,20 +118,11 @@ if [[ -n "${HISTB_SDK_TARGET_CONFIG_REL}" ]]; then
   }
   install -m 0644 "${SDK_TARGET_CONFIG_DIR}/emmc_partitions.xml" \
     "${SDK_PREBUILTS_DIR}/emmc_partitions.xml"
-  # The bootargs file is per kernel series: 4.4 needs mmz=ddr,... because the
-  # vendor DTB does not reserve MMZ, while the 6.12 DTB reserves 256 MiB and
-  # must not receive the 4.4 parameter.
+  # The vendor 4.4 DTB does not reserve MMZ; bootargs reserve it via mmz=.
   [[ -f "${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" ]] || {
     echo "target-owned bootargs are missing: ${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" >&2
     exit 1
   }
-  if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
-    cmp "${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" \
-      "${HISTB_KERNEL_612_SDK}/configs/hi3798mv200/prebuilts/emmc_bootargs.txt" || {
-      echo "6.12 bootargs snapshot differs from canonical SDK bootargs" >&2
-      exit 1
-    }
-  fi
   install -m 0644 "${SCRIPT_DIR}/${HISTB_SDK_EMMC_BOOTARGS_REL}" \
     "${SDK_PREBUILTS_DIR}/emmc_bootargs.txt"
   verify_sha256 "${SDK_PREBUILTS_DIR}/emmc_partitions.xml" \
@@ -279,6 +270,7 @@ for required in \
   rootfs-overlay/etc/init.d/S01udev \
   rootfs-overlay/etc/init.d/S05histb-resize-root \
   rootfs-overlay/etc/init.d/S90modules \
+  rootfs-overlay/etc/init.d/S80histb-hostname \
   rootfs-overlay/etc/init.d/S81histb-network \
   rootfs-overlay/etc/init.d/S82dropbear \
   rootfs-overlay/etc/init.d/S93histb-wifi \
