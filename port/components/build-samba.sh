@@ -2,6 +2,10 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${SCRIPT_DIR}/env.sh" >/dev/null
+if ! perl -MParse::Yapp::Driver -e 'Parse::Yapp::Driver->VERSION(1.05)' 2>/dev/null; then
+    echo 'Samba requires host package libparse-yapp-perl (Parse::Yapp::Driver >= 1.05).' >&2
+    exit 1
+fi
 VERSION=4.24.9
 SHA256=05e52197edd036546ea0d3d586ab54d9fd3968be441ef4228db9488c5f8c210f
 ARCHIVE="${HISTB_WORK_ROOT}/cache/sources/samba-${VERSION}.tar.gz"
