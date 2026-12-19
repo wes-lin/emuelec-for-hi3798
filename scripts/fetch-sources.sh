@@ -9,7 +9,7 @@ SOURCE_CACHE="${WORK_ROOT}/cache/sources"
 HOST_TOOLS="${WORK_ROOT}/host-tools"
 LOCK_FILE="${WORKSPACE_ROOT}/SOURCES.lock"
 
-for tool in curl git sha256sum tar python3; do
+for tool in curl git sha256sum tar python3 patch; do
   command -v "${tool}" >/dev/null || {
     echo "missing host tool: ${tool}" >&2
     exit 1
@@ -47,6 +47,7 @@ while IFS='|' read -r filename expected url; do
   mv -- "${partial}" "${destination}"
   trap - EXIT HUP INT TERM
 done <"${LOCK_FILE}"
+python3 "${WORKSPACE_ROOT}/port/tests/test-samba-patches.py" --cache "${SOURCE_CACHE}"
 
 fetch_git_commit() {
   local name="$1" path="$2" url="$3" commit="$4"

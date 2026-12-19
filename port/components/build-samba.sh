@@ -9,9 +9,6 @@ BASE="${HISTB_WORK_ROOT}/build/samba-${VERSION}-histb-${HISTB_TARGET}"
 PREFIX="${HISTB_WORK_ROOT}/build/samba-deps-${HISTB_TARGET}/prefix"
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay"
 printf '%s  %s\n' "${SHA256}" "${ARCHIVE}" | sha256sum --check --status
-if [[ ! -f "${PREFIX}/lib/libgnutls.a" ]]; then
-    bash "${SCRIPT_DIR}/components/build-samba-deps.sh"
-fi
 mkdir -p "${BASE}"
 if [[ ! -f "${BASE}/wscript" ]]; then
     tar -xzf "${ARCHIVE}" -C "${BASE}" --strip-components=1
@@ -21,6 +18,9 @@ if ! grep -Fq 'defined(HAVE_LINUX_IOCTL) && defined(FICLONERANGE)' "${BASE}/lib/
 fi
 if ! grep -Fq '# HiSTB uses a private static GnuTLS' "${BASE}/wscript_configure_system_gnutls"; then
     patch -d "${BASE}" -p1 --batch --fuzz=0 < "${SCRIPT_DIR}/patches/Samba-Static-GnuTLS.patch"
+fi
+if [[ ! -f "${PREFIX}/lib/libgnutls.a" ]]; then
+    bash "${SCRIPT_DIR}/components/build-samba-deps.sh"
 fi
 cp "${SCRIPT_DIR}/components/samba-cross-answers.txt" "${BASE}/cross-answers.txt"
 case "${HISTB_TARGET}" in
