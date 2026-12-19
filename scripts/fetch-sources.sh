@@ -9,13 +9,14 @@ SOURCE_CACHE="${WORK_ROOT}/cache/sources"
 HOST_TOOLS="${WORK_ROOT}/host-tools"
 LOCK_FILE="${WORKSPACE_ROOT}/SOURCES.lock"
 
-for tool in curl git sha256sum tar; do
+for tool in curl git sha256sum tar python3; do
   command -v "${tool}" >/dev/null || {
     echo "missing host tool: ${tool}" >&2
     exit 1
   }
 done
 mkdir -p "${SOURCE_CACHE}" "${HOST_TOOLS}"
+python3 "${WORKSPACE_ROOT}/port/tests/test-source-lock.py"
 
 while IFS='|' read -r filename expected url; do
   [[ -n "${filename}" && "${filename}" != \#* ]] || continue

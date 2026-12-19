@@ -1,5 +1,11 @@
 # filename|sha256|canonical download URL
 dropbear-2026.94.tar.bz2|e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81|https://matt.ucc.asn.au/dropbear/releases/dropbear-2026.94.tar.bz2
+libnl-3.2.25.tar.gz|8beb7590674957b931de6b7f81c530b85dc7c1ad8fbda015398bc1e8d1ce8ec5|https://www.infradead.org/~tgr/libnl/files/libnl-3.2.25.tar.gz
+wpa_supplicant-2.10.tar.gz|20df7ae5154b3830355f8ab4269123a87affdea59fe74fe9292a91d0d7e17b2f|https://w1.fi/releases/wpa_supplicant-2.10.tar.gz
+samba-4.24.9.tar.gz|05e52197edd036546ea0d3d586ab54d9fd3968be441ef4228db9488c5f8c210f|https://download.samba.org/pub/samba/stable/samba-4.24.9.tar.gz
+gmp-6.3.0.tar.xz|a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898|https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+nettle-3.10.2.tar.gz|fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5|https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz
+gnutls-3.8.11.tar.xz|91bd23c4a86ebc6152e81303d20cf6ceaeb97bc8f84266d0faec6e29f17baa20|https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.11.tar.xz
 SDL2-2.0.9.tar.gz|255186dc676ecd0c1dbf10ec8a2cc5d6869b5079d8a38194c2aecdff54b324b1|https://www.libsdl.org/release/SDL2-2.0.9.tar.gz
 libretro-fceumm-236ccdfc911e84c60fea6b9d0699c2d440a8de14.tar.gz|dd002cde9b5271979e0394bb9e696bd37e149ced473ff1e3629cc7fed502381f|https://github.com/libretro/libretro-fceumm/archive/236ccdfc911e84c60fea6b9d0699c2d440a8de14.tar.gz
 gambatte-libretro-d9d6cd06382d1ced30de34d56d3609452323dab1.tar.gz|bd39cd38662135d17e221a7fd34baf2908a40065ade16edf2e8d1168b21b921e|https://github.com/libretro/gambatte-libretro/archive/d9d6cd06382d1ced30de34d56d3609452323dab1.tar.gz
