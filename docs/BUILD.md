@@ -11,7 +11,7 @@ bash build.sh --reuse-sdk --reuse-emuelec --outputs partitions disk
 ```
 
 `--reuse-emuelec` 只跳过应用编译，rootfs 仍重新组装并审计。改动程序后应正常编译。
-统一配置和依赖图见 [工作区构建](../../docs/build.md)。SDK 必须是工作区注册的
+统一配置和依赖图见 [工作区构建](https://github.com/wes-lin/histb-workspace/blob/main/docs/build.md)。SDK 必须是工作区注册的
 6.12 移植树；此入口不会使用旧 bootstrap 替换它。
 
 ## 宿主依赖

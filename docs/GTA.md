@@ -2,7 +2,7 @@
 
 引擎、librw 补丁、OpenAL/mpg123 和私有 SDL2 由同级 `revc-for-hi3798` 维护。
 工作区 `make revc REUSE_SDK=1` 生成独立包，EmuELEC 负责 Ports 集成。
-构建和安装说明见 [reVC 仓库](../../revc-for-hi3798/README.md)。
+构建和安装说明见 [reVC 仓库](https://github.com/wes-lin/revc-for-hi3798/blob/main/README.md)。
 
 游戏数据使用 PC 版，默认放在 `/storage/roms/ports/gtavc/`，必须包含
 `models/gta3.img` 等完整目录。也可放在独立包的 `gamedata/`，或将目录作为

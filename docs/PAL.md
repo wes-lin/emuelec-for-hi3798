@@ -2,7 +2,7 @@
 
 引擎、补丁、依赖和独立启动器由同级 `sdlpal-for-hi3798` 维护，
 构建使用工作区 `make sdlpal REUSE_SDK=1`。本工程只安装包并接入 Ports。
-独立包和参数说明见 [仙剑仓库](../../sdlpal-for-hi3798/README.md)。
+独立包和参数说明见 [仙剑仓库](https://github.com/wes-lin/sdlpal-for-hi3798/blob/main/README.md)。
 
 游戏数据放在 `/storage/roms/ports/sdlpal/`，使用 DOS/95 版资源，文件名小写。
 也可放到独立包的 `gamedata/`，或把数据目录作为 `sdlpal.sh` 的第一个参数。
