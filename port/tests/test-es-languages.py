@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 import tarfile
 port=Path(__file__).resolve().parents[1]
-work=port.parents[1]
+work=Path(os.environ.get('HISTB_WORK_ROOT', port.parents[1]))
 archive=work/'cache/sources/emuelec-emulationstation-2afe6efec4e09176882d98323bda5d3f664870a7.tar.gz'
 with tempfile.TemporaryDirectory() as tmp:
     source=Path(tmp)/'source'
