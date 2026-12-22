@@ -303,7 +303,7 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   done
 
   # ---- NFS3 (Need for Speed III: Hot Pursuit), a self-contained port folder
-  for required in share/ports/nfs3/nfs3 share/ports/nfs3/nfs3.sh \
+  for required in share/ports/nfs3/nfs3 share/ports/nfs3/nfs3.run \
                   share/ports/nfs3/lib/libSDL2-2.0.so.0 \
                   share/ports/nfs3/lib/libasound.so.2 \
                   share/licenses/nfs3/BUILD-INFO; do

@@ -10,7 +10,8 @@ p.add_argument('--runtime',type=Path,required=True);a=p.parse_args()
 workspace=Path(os.environ.get('HISTB_WORKSPACE_ROOT',Path(__file__).resolve().parents[3]))
 subprocess.run(['python3',str(workspace/'scripts/port-package.py'),'verify',str(a.package)],check=True)
 engine={'sdlpal':'sdlpal','revc':'reVC','nfs3':'nfs3'}[a.name]
-for name in [engine,a.name+'.sh','licenses/BUILD-INFO']:
+launcher={'sdlpal':'sdlpal.sh','revc':'revc.sh','nfs3':'nfs3.run'}[a.name]
+for name in [engine,launcher,'licenses/BUILD-INFO']:
  if not (a.package/name).is_file():raise SystemExit('Incomplete native port package: '+name)
 parent=a.runtime/'share/ports';parent.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='.port-install-',dir=parent) as temp:
