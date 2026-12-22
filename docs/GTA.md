@@ -9,7 +9,10 @@
 `models/gta3.img` 等完整目录。也可放在独立包的 `gamedata/`，或将目录作为
 `revc.sh` 第一个参数。显式目录优先。镜像与源码仓库不包含游戏数据。
 
-Ports 菜单通过公共 dispatcher 启动游戏。配置 `reVC.ini` 写在游戏数据目录，
+Ports 菜单通过公共 dispatcher 启动游戏（顶层 `Grand Theft Auto - Vice City.run`
+入口，包内启动器保持 `revcport/revc.sh`）；`es_systems.cfg` 的 Ports 规则只扫描
+`.run`，会话锁、音频等待、控制器数据库和画面恢复由 `ports-launch.sh` 统一负责。
+配置 `reVC.ini` 写在游戏数据目录，
 默认请求 960×540；用户目录由启动器设为 `/storage/ee/config/revc/`。
 备份时应同时保留游戏目录中的配置/存档和这个用户目录。
 

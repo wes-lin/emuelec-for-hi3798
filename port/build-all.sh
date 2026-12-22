@@ -88,6 +88,7 @@ fi
 echo "[14/19] Runtime staging and configuration tests"
 python3 "${SCRIPT_DIR}/tests/test-runtime-retired-components.py"
 python3 "${SCRIPT_DIR}/tests/test-ppsspp-launcher.py"
+python3 "${SCRIPT_DIR}/tests/test-ports-launcher.py"
 "${SCRIPT_DIR}/tests/test-runtime-exec.sh"
 "${SCRIPT_DIR}/tests/test-es-systems-upgrade.sh"
 "${SCRIPT_DIR}/tests/test-multicore-config.sh"

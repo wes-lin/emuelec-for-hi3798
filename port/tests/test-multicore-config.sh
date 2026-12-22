@@ -21,6 +21,8 @@ bash -n "${HISTB_DIR}/components/build-libretro-cores.sh" \
   "${HISTB_DIR}/checks/check-rootfs-image.sh"
 sh -n "${HISTB_DIR}/runtime/bin/run-retroarch.sh" \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh" \
+  "${HISTB_DIR}/runtime/bin/run-ppsspp.sh" \
+  "${HISTB_DIR}/runtime/bin/ports-launch.sh" \
   "${HISTB_DIR}/runtime/bin/histb-sync-es-systems" \
   "${HISTB_DIR}/runtime/bin/histb-controller-db-select" \
   "${HISTB_DIR}/runtime/bin/emuelec-utils"
@@ -355,6 +357,12 @@ for name, core in expected.items():
         extensions = (systems[name].findtext("extension") or "").split()
         if not {".chd", ".CHD", ".cue", ".bin", ".m3u"}.issubset(extensions):
             raise SystemExit(f"{name}: missing PS1 disc extensions")
+    if name in ("ports", "tf-ports"):
+        # Ports entries are .run wrappers; a .sh rule would rescan the launchers
+        # inside each game folder as separate menu items.
+        extensions = (systems[name].findtext("extension") or "").split()
+        if {ext.lower() for ext in extensions} != {".run"}:
+            raise SystemExit(f"{name}: Ports must scan only .run entries: {extensions}")
     if name.startswith("tf-") and not path.startswith("/media/emuelec-tf/EmuELEC/roms/"):
         raise SystemExit(f"{name}: TF path is not below the stable mount: {path!r}")
 

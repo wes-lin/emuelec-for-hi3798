@@ -22,7 +22,11 @@ MV200 / 6.12 使用 SDK 公共平台包；独立游戏包由各自仓库构建�
 SDLPAL、reVC、NFS3 引擎源码、补丁和依赖分别由独立游戏仓库维护，系统构建
 不再编译或烘入这三个游戏包；`integration/install-port.py` 仅作为通用可选
 安装工具，把已校验的独立包安装到运行时目录。
-`runtime/bin/ports-launch.sh` 管理前端会话、控制器与 framebuffer 恢复。
+`runtime/bin/ports-launch.sh` 是 Ports 菜单的公共 dispatcher：负责会话锁（`flock`）、
+音频等待、控制器数据库、framebuffer alpha 恢复与停止信号转发，并导出
+`HISTB_PORT_DISPATCHER=1` 让包内启动器跳过自身兜底；`es_systems.cfg` 的 Ports 与
+TF-Ports 规则只扫描 `.run .RUN`，菜单入口是 `/storage/roms/ports/` 顶层的 `.run`
+包装脚本，包内启动器（`nfs3.sh`/`revc.sh`/`sdlpal.sh`）保持原名。
 
 设备诊断条目由 `runtime/share/emulationstation/diagnostics/` 提供，按前端目录发现；
 独立测试和设备诊断即使不在构建链中被逐个调用，也属于维护入口。

@@ -43,7 +43,9 @@ bash build.sh --reuse-sdk --reuse-emuelec --outputs partitions disk
 
 游戏数据和个人存档不入源码仓库。独立游戏包包含引擎、启动器、运行库、
 ALSA 配置和许可证，由各游戏仓库单独构建并部署；EmuELEC 镜像只提供公共
-Ports dispatcher、菜单扫描规则、控制器、音频会话锁和画面恢复能力。
+Ports dispatcher、菜单扫描规则（Ports 只扫描 `/storage/roms/ports` 顶层的
+`.run` 入口，包内 `nfs3.sh`/`revc.sh`/`sdlpal.sh` 不被当成条目）、控制器、
+音频会话锁和画面恢复能力。
 镜像离线校验不代替画面、声音、手柄和实际游戏验收。
 
 ## 旧 4.4 配置

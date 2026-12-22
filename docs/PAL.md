@@ -10,8 +10,10 @@
 启动器会检查所需 MKF、`m.msg`、`word.dat`，缺失时给出文件名并退出。
 镜像与源码仓库不包含游戏数据。
 
-从 Ports 菜单启动，由 `ports-launch.sh` 管理控制器数据库、音频会话和画面恢复。
-配置在 `/storage/ee/config/sdlpal/sdlpal.cfg`，存档在
+从 Ports 菜单启动（顶层 `Sword and Fairy.run` 入口，包内启动器保持
+`pal/sdlpal.sh`）；`es_systems.cfg` 的 Ports 规则只扫描 `.run`，由 `ports-launch.sh`
+统一管理会话锁、音频等待、控制器数据库、画面恢复与停止信号转发。配置在
+`/storage/ee/config/sdlpal/sdlpal.cfg`，存档在
 `/storage/savefiles/ports/sdlpal/`。替换游戏程序不主动删除这些目录；重刷系统前仍应备份。
 默认 `Music=RIX`、全屏、保持比例，画面补丁按 Mali 实际输出尺寸等比缩放。
 
