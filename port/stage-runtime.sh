@@ -280,39 +280,6 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
     exit 1
   }
   install -m 0755 "${RUNTIME_SOURCE}/bin/ports-launch.sh" "${OVERLAY}/bin/ports-launch.sh"
-
-  # ---- SDLPAL (Sword and Fairy)
-  for required in bin/sdlpal share/licenses/sdlpal/LICENSE share/licenses/sdlpal/BUILD-INFO; do
-    [[ -f "${OVERLAY}/${required}" ]] || {
-      echo "missing SDLPAL runtime input: ${OVERLAY}/${required}" >&2
-      echo "run components/build-sdlpal.sh first" >&2
-      exit 1
-    }
-  done
-
-  # ---- reVC (Grand Theft Auto: Vice City), a self-contained port folder
-  for required in share/ports/revc/reVC share/ports/revc/revc.sh \
-                  share/ports/revc/lib/libSDL2-2.0.so.0 \
-                  share/ports/revc/lib/libopenal.so.1 \
-                  share/licenses/revc/BUILD-INFO; do
-    [[ -f "${OVERLAY}/${required}" ]] || {
-      echo "missing reVC runtime input: ${OVERLAY}/${required}" >&2
-      echo "run components/build-revc.sh first" >&2
-      exit 1
-    }
-  done
-
-  # ---- NFS3 (Need for Speed III: Hot Pursuit), a self-contained port folder
-  for required in share/ports/nfs3/nfs3 share/ports/nfs3/nfs3.sh \
-                  share/ports/nfs3/lib/libSDL2-2.0.so.0 \
-                  share/ports/nfs3/lib/libasound.so.2 \
-                  share/licenses/nfs3/BUILD-INFO; do
-    [[ -f "${OVERLAY}/${required}" ]] || {
-      echo "missing NFS3 runtime input: ${OVERLAY}/${required}" >&2
-      echo "run components/build-nfs3.sh first" >&2
-      exit 1
-    }
-  done
 fi
 # Share the exact base version with both old and current ES file interfaces.
 install -m 0644 "${SCRIPT_DIR}/rootfs-overlay/usr/config/EE_VERSION" \
@@ -481,18 +448,6 @@ renderer=GLES2-SDL-Mali-fbdev
 binary_sha256=$(sha256sum "${OVERLAY}/bin/PPSSPPSDL" | awk '{print $1}')
 PSPINFO
   printf 'ppsspp=1.13.2@9fe6338e3bf397f8a009a51a282c139dfa180eb6\n' >> "${OVERLAY}/BUILD-INFO"
-  printf 'revc=%s@%s\n' \
-    "$(sed -n 's/^version=//p' "${OVERLAY}/share/licenses/revc/BUILD-INFO")" \
-    "$(sed -n 's/^revision=//p' "${OVERLAY}/share/licenses/revc/BUILD-INFO")" \
-    >> "${OVERLAY}/BUILD-INFO"
-  printf 'sdlpal=%s@%s\n' \
-    "$(sed -n 's/^version=//p' "${OVERLAY}/share/licenses/sdlpal/BUILD-INFO")" \
-    "$(sed -n 's/^revision=//p' "${OVERLAY}/share/licenses/sdlpal/BUILD-INFO")" \
-    >> "${OVERLAY}/BUILD-INFO"
-  printf 'nfs3=%s@%s\n' \
-    "$(sed -n 's/^version=//p' "${OVERLAY}/share/licenses/nfs3/BUILD-INFO")" \
-    "$(sed -n 's/^revision=//p' "${OVERLAY}/share/licenses/nfs3/BUILD-INFO")" \
-    >> "${OVERLAY}/BUILD-INFO"
 fi
 
 echo "Runtime launchers and minimum configuration staged at ${OVERLAY}"

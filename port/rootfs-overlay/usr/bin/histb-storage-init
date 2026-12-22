@@ -31,7 +31,7 @@ mkdir -p "${STORAGE_ROOT}/ee/releases" "${STORAGE_ROOT}/ee/logs" \
     "${STORAGE_ROOT}/roms/pgm" "${STORAGE_ROOT}/roms/pgm2" \
     "${STORAGE_ROOT}/roms/bios" \
     "${STORAGE_ROOT}/roms/BGM" "${STORAGE_ROOT}/roms/bezels" \
-    "${STORAGE_ROOT}/roms/mplayer" "${STORAGE_ROOT}/roms/ports/sdlpal" \
+    "${STORAGE_ROOT}/roms/mplayer" "${STORAGE_ROOT}/roms/ports" \
     "${STORAGE_ROOT}/savefiles" "${STORAGE_ROOT}/savestates" \
     "${STORAGE_ROOT}/screenshots" "${STORAGE_ROOT}/playlists"
 echo 'histb-emuelec-storage-v1' >"${STORAGE_ROOT}/.histb-emuelec-storage-v1.new"

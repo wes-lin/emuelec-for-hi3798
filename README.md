@@ -1,8 +1,8 @@
 # EmuELEC / Hi3798
 
 本工程维护 Hi3798 的 EmulationStation、RetroArch、模拟器核心、PPSSPP、
-BusyBox 运行系统及 Ports 集成。MV200 / Linux 6.12 使用同级工作区统一构建，
-SDLPAL、reVC 与 NFS3 引擎分别由独立仓库维护。
+BusyBox 运行系统及通用 Ports 能力。MV200 / Linux 6.12 使用同级工作区统一构建；
+SDLPAL、reVC 与 NFS3 由独立仓库构建为可选游戏包，单独部署到设备，不进入系统镜像。
 
 ## MV200 / 6.12
 
@@ -42,7 +42,8 @@ bash build.sh --reuse-sdk --reuse-emuelec --outputs partitions disk
 - [脚本目录导航](port/README.md)
 
 游戏数据和个人存档不入源码仓库。独立游戏包包含引擎、启动器、运行库、
-ALSA 配置和许可证；EmuELEC 负责安装、菜单、控制器、音频会话锁和画面恢复。
+ALSA 配置和许可证，由各游戏仓库单独构建并部署；EmuELEC 镜像只提供公共
+Ports dispatcher、菜单扫描规则、控制器、音频会话锁和画面恢复能力。
 镜像离线校验不代替画面、声音、手柄和实际游戏验收。
 
 ## 旧 4.4 配置

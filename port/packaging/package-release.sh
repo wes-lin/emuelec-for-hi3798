@@ -12,9 +12,6 @@ source "${SCRIPT_DIR}/env.sh" >/dev/null
 "${SCRIPT_DIR}/stage-runtime.sh"
 "${SCRIPT_DIR}/checks/check-runtime-deps.sh"
 "${SCRIPT_DIR}/checks/check-ppsspp.sh"
-"${SCRIPT_DIR}/checks/check-sdlpal.sh"
-"${SCRIPT_DIR}/checks/check-revc.sh"
-"${SCRIPT_DIR}/checks/check-nfs3.sh"
 
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec"
 PACKAGE_ROOT="${HISTB_WORK_ROOT}/artifacts/releases"
@@ -127,9 +124,8 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   install -m 0755 "${OVERLAY}/bin/PPSSPPSDL" "${OVERLAY}/bin/histb-fb-alpha" \
     "${OVERLAY}/bin/run-ppsspp.sh" "${RELEASE_STAGE}/bin/"
   cp -a "${OVERLAY}/share/ppsspp" "${RELEASE_STAGE}/share/"
-  install -m 0755 "${OVERLAY}/bin/sdlpal" "${OVERLAY}/bin/ports-launch.sh" \
+  install -m 0755 "${OVERLAY}/bin/ports-launch.sh" \
     "${RELEASE_STAGE}/bin/"
-  cp -a "${OVERLAY}/share/ports" "${RELEASE_STAGE}/share/"
 fi
 for core in "${CORE_NAMES[@]}"; do
   install -m 0755 "${OVERLAY}/lib/libretro/${core}_libretro.so" \

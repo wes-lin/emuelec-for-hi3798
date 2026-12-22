@@ -75,21 +75,6 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   "${SCRIPT_DIR}/components/build-ppsspp.sh"
 fi
 
-if [[ "${HISTB_TARGET}" == mv200 ]]; then
-  echo "Standalone SDLPAL (native Pal engine)"
-  "${SCRIPT_DIR}/components/build-sdlpal.sh"
-fi
-
-if [[ "${HISTB_TARGET}" == mv200 ]]; then
-  echo "Standalone reVC (GTA: Vice City, GLES2)"
-  "${SCRIPT_DIR}/components/build-revc.sh"
-fi
-
-if [[ "${HISTB_TARGET}" == mv200 ]]; then
-  echo "Standalone NFS3 (Need for Speed III: Hot Pursuit, GLES2)"
-  "${SCRIPT_DIR}/components/build-nfs3.sh"
-fi
-
 echo "[12/19] Target libretro core set (clean)"
 "${SCRIPT_DIR}/components/build-libretro-cores.sh"
 

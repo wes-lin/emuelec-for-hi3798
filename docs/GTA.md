@@ -1,7 +1,8 @@
 # 罪恶都市 / reVC
 
 引擎、librw 补丁、OpenAL/mpg123 和私有 SDL2 由同级 `revc-for-hi3798` 维护。
-工作区 `make revc REUSE_SDK=1` 生成独立包，EmuELEC 负责 Ports 集成。
+工作区 `make revc REUSE_SDK=1` 生成独立包；游戏包单独部署到设备，本工程只提供
+公共 Ports dispatcher。
 构建和安装说明见 [reVC 仓库](https://github.com/wes-lin/revc-for-hi3798/blob/main/README.md)。
 
 游戏数据使用 PC 版，默认放在 `/storage/roms/ports/gtavc/`，必须包含

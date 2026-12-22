@@ -1,7 +1,8 @@
 # 极品飞车 3：热力追踪 / NFS3
 
 引擎、补丁和 MV200 SDL2/GLES2 平台层由同级 `nfs3-for-hi3798` 维护。
-工作区 `make nfs3 REUSE_SDK=1` 生成独立包，EmuELEC 负责 Ports 集成。
+工作区 `make nfs3 REUSE_SDK=1` 生成独立包；游戏包单独部署到设备，本工程只提供
+公共 Ports dispatcher。
 构建和安装说明见 [NFS3 仓库](https://github.com/wes-lin/nfs3-for-hi3798/blob/main/README.md)。
 
 游戏数据使用带 Modern Patch v1.6.1 的 PC 版目录（`nfs3.exe`、`fedata/`、`gamedata/`，
