@@ -9,7 +9,7 @@ source "$SCRIPT_DIR/env.sh" >/dev/null
 root=${1:-$HISTB_WORK_ROOT/artifacts/overlay/opt/emuelec}
 port="$root/share/ports/nfs3"
 [[ -x "$port/nfs3" ]] || { echo "missing nfs3 engine: $port/nfs3" >&2; exit 1; }
-for file in nfs3.run lib/libSDL2-2.0.so.0 lib/libasound.so.2; do
+for file in nfs3.sh lib/libSDL2-2.0.so.0 lib/libasound.so.2; do
     [[ -f "$port/$file" ]] || {
         echo "missing NFS3 runtime file: $port/$file" >&2
         exit 1

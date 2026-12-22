@@ -6,14 +6,14 @@
 
 游戏数据使用带 Modern Patch v1.6.1 的 PC 版目录（`nfs3.exe`、`fedata/`、`gamedata/`，
 其中 `nfs3.ini` 为补丁版），默认放在 `/storage/roms/ports/nfs3/`。也可放在独立包的
-`gamedata/`，或将目录作为 `nfs3.run` 的第一个参数。显式目录优先。镜像与源码仓库不包含
+`gamedata/`，或将目录作为 `nfs3.sh` 的第一个参数。显式目录优先。镜像与源码仓库不包含
 游戏数据；`nfs3.exe` 的 SHA-256 必须匹配 Modern Patch v1.6.1。
 
-Ports 菜单通过公共 dispatcher 启动游戏。内部启动器命名为 `nfs3.run`（与 reVC 的
-`revc.run`、SDLPAL 的 `sdlpal.run` 一致），避免被 EmuELEC Ports 的 `.sh .SH` 规则扫描
-成独立条目；菜单入口是 `/storage/roms/ports/` 顶层的 `.sh` wrapper，执行
-`exec "$HERE/nfs3/nfs3.run"`，不依赖 `gamelist.xml` 管理项（`images/` 中的图标可保留供
-ES 自动查找）。用户目录由启动器设为
+Ports 菜单通过公共 dispatcher 启动游戏。仓库交付的启动器是 `nfs3.sh`（与 reVC 的
+`revc.sh`、SDLPAL 的 `sdlpal.sh` 一致）；设备侧可按前两个 Port 的先例改名为 `nfs3.run`，
+避免被 EmuELEC Ports 的 `.sh .SH` 规则扫描成独立条目，菜单入口是 `/storage/roms/ports/`
+顶层的 `.sh` wrapper，执行 `exec "$HERE/nfs3/nfs3.run"`，不依赖 `gamelist.xml` 管理项
+（`images/` 中的图标可保留供 ES 自动查找）。用户目录由启动器设为
 `/storage/ee/config/nfs3/`（`HOME`，日志写入其中的 `nfs3.log`）。备份时应同时保留游戏
 目录中的配置/存档和这个用户目录。
 
