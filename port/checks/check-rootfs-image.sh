@@ -92,6 +92,7 @@ done
 "${SCRIPT_DIR}/checks/check-ppsspp.sh" "${IMAGE_RUNTIME}"
 "${SCRIPT_DIR}/checks/check-sdlpal.sh" "${IMAGE_RUNTIME}"
 "${SCRIPT_DIR}/checks/check-revc.sh" "${IMAGE_RUNTIME}"
+"${SCRIPT_DIR}/checks/check-nfs3.sh" "${IMAGE_RUNTIME}"
 [[ -x "${IMAGE_RUNTIME}/bin/emulationstation" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/retroarch" ]]
 [[ -f "${IMAGE_RUNTIME}/BUILD-INFO" ]]

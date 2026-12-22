@@ -2,7 +2,7 @@
 
 本工程维护 Hi3798 的 EmulationStation、RetroArch、模拟器核心、PPSSPP、
 BusyBox 运行系统及 Ports 集成。MV200 / Linux 6.12 使用同级工作区统一构建，
-SDLPAL 与 reVC 引擎分别由独立仓库维护。
+SDLPAL、reVC 与 NFS3 引擎分别由独立仓库维护。
 
 ## MV200 / 6.12
 
@@ -35,12 +35,13 @@ bash build.sh --reuse-sdk --reuse-emuelec --outputs partitions disk
 - [NDS](docs/NDS.md)
 - [仙剑 / SDLPAL](docs/PAL.md)
 - [罪恶都市 / reVC](docs/GTA.md)
+- [极品飞车 3 / NFS3](docs/NFS3.md)
 - [SSH](docs/SSH.md)
 - [Samba](docs/SAMBA.md)
 - [SDK 边界](docs/SDK-SCOPE.md)
 - [脚本目录导航](port/README.md)
 
-游戏数据和个人存档不入源码仓库。两个独立游戏包包含引擎、启动器、运行库、
+游戏数据和个人存档不入源码仓库。独立游戏包包含引擎、启动器、运行库、
 ALSA 配置和许可证；EmuELEC 负责安装、菜单、控制器、音频会话锁和画面恢复。
 镜像离线校验不代替画面、声音、手柄和实际游戏验收。
 

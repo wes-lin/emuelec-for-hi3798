@@ -14,6 +14,7 @@ source "${SCRIPT_DIR}/env.sh" >/dev/null
 "${SCRIPT_DIR}/checks/check-ppsspp.sh"
 "${SCRIPT_DIR}/checks/check-sdlpal.sh"
 "${SCRIPT_DIR}/checks/check-revc.sh"
+"${SCRIPT_DIR}/checks/check-nfs3.sh"
 
 OVERLAY="${HISTB_WORK_ROOT}/artifacts/overlay/opt/emuelec"
 PACKAGE_ROOT="${HISTB_WORK_ROOT}/artifacts/releases"

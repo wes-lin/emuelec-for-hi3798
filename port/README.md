@@ -19,8 +19,8 @@ MV200 / 6.12 使用 SDK 公共平台包，原生游戏消费独立仓库安装�
 | `runtime/`、`rootfs-overlay/`、`target/` | 设备运行文件与安装器 |
 
 默认 ES 由 `components/build-emulationstation.sh` 构建固定版本。
-SDLPAL/reVC 引擎源码、补丁和依赖分别由独立游戏仓库维护；
-`components/build-sdlpal.sh`、`build-revc.sh` 是安装集成包装。
+SDLPAL/reVC/NFS3 引擎源码、补丁和依赖分别由独立游戏仓库维护；
+`components/build-sdlpal.sh`、`build-revc.sh`、`build-nfs3.sh` 是安装集成包装。
 `runtime/bin/ports-launch.sh` 管理前端会话、控制器与 framebuffer 恢复。
 
 设备诊断条目由 `runtime/share/emulationstation/diagnostics/` 提供，按前端目录发现；

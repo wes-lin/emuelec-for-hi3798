@@ -35,7 +35,7 @@ Samba 的额外说明见 [SAMBA.md](SAMBA.md)。
 
 - SDK 生产公共日期版本内核、模块、固件、DTB、fastboot 和 bootargs。
 - 工作区 `packages/runtime` 生产公共 SDL2/ALSA 开发与运行库。
-- SDLPAL、reVC 在独立仓库维护引擎、依赖和补丁，EmuELEC 仅安装并集成 Ports。
+- SDLPAL、reVC、NFS3 在独立仓库维护引擎、依赖和补丁，EmuELEC 仅安装并集成 Ports。
 - `port/build-all.sh` 编译 ES、RetroArch、核心、PPSSPP、网络服务，组装 BusyBox rootfs。
 - `port/checks/` 和 `port/tests/` 检查 ABI、动态依赖、前端参数、配置与镜像内容。
 
