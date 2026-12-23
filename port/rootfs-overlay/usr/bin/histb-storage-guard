@@ -27,8 +27,8 @@ esac
 # The identity file is generated at image build time by
 # tools/histb/prepare-sdk-integration.sh.  It records which eMMC partitions
 # this rootfs was built for: MV100 uses p9 rootfs plus p13 data, while the
-# MV200 seven-partition layout uses p7 rootfs and has no separate data
-# partition (data_device=none).
+# MV200 eight-partition layout adds a p7 deviceinfo record and uses p8 rootfs
+# with no separate data partition (data_device=none).
 [ -r "${IDENTITY}" ] || {
     echo "root storage identity is missing: ${IDENTITY}" >&2
     exit 1
@@ -114,8 +114,8 @@ root_source=${root_rest#* }
     echo "root filesystem is not an identifiable ext4 mount" >&2
     exit 1
 }
-# MV200 records data_device=none: its seven-partition layout has no separate
-# data partition, so user data lives inside the p7 rootfs.  Only reject the
+# MV200 records data_device=none: its eight-partition layout has no separate
+# data partition, so user data lives inside the p8 rootfs.  Only reject the
 # data partition as root when the profile actually defines one.
 if [ "${data_device}" != none ]; then
     case "${root_source}" in

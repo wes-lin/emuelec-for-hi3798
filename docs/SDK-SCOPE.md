@@ -20,7 +20,7 @@ redistributing it or any vendor binaries.
 
 The 4.4 workflow changes SDK integration files: `cfg.mak` is
 regenerated from the pinned board config with the target-specific rootfs size
-(MV100: p9 / 6846 MiB, MV200: p7 / 512 MiB), `rootbox.mak` receives a
+(MV100: p9 / 6846 MiB, MV200: p8 / 512 MiB, after the 4 MiB p7 deviceinfo partition), `rootbox.mak` receives a
 target-owned patch to compose the EmuELEC overlay
 (MV100: `port/patches/SDK-rootbox-HiSTB.patch` for the SPC050 tree,
 MV200: `port/sdk-configs/hi3798mv200/SDK-rootbox-HiSTB.patch` for the

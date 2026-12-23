@@ -5,7 +5,7 @@
 #
 # Target profiles (select with HISTB_TARGET):
 #   mv100  Hi3798MV100, 32-bit ARMv7 softfp, nine-partition layout (default)
-#   mv200  Hi3798MV200, 64-bit AArch64,      seven-partition layout
+#   mv200  Hi3798MV200, 64-bit AArch64,      eight-partition layout
 #
 # The MV100 profile is the historical, byte-for-byte behaviour of this port.
 # The MV200 profile follows HiSTBLinuxV100R005C00SPC060-4.4
@@ -166,21 +166,22 @@ case "${HISTB_TARGET}" in
     HISTB_KMOD_LOAD=1
     HISTB_KMOD_EXPECTED_KERNEL=4.4.35_hi3798mv2x
 
-    HISTB_ROOTFS_PART=p7
-    HISTB_ROOTFS_PART_NUM=7
-    HISTB_ROOTFS_DEVICE=mmcblk0p7
-    # The verified seven-partition table has no separate data partition: the
-    # remaining eMMC space is the unnamed "-(others)" tail, so user data lives
-    # inside the rootfs and the storage guard must not expect a follow-on
+    HISTB_ROOTFS_PART=p8
+    HISTB_ROOTFS_PART_NUM=8
+    HISTB_ROOTFS_DEVICE=mmcblk0p8
+    # The verified eight-partition table adds a 4 MiB p7 deviceinfo partition
+    # (MAC/SN/OUI/HW) before the rootfs, and has no separate data partition:
+    # the remaining eMMC space is the unnamed "-(others)" tail, so user data
+    # lives inside the rootfs and the storage guard must not expect a follow-on
     # data partition (the MV100 profile uses mmcblk0p13 there).
     HISTB_DATA_PART_NUM=0
     HISTB_DATA_DEVICE=none
     HISTB_ROOTFS_SIZE_MIB=512
     HISTB_ROOTFS_LOGICAL_SIZE=536870912
     HISTB_ROOTFS_MIN_FREE_BYTES=67108864
-    HISTB_DISK_LAYOUT=seven
-    HISTB_DISK_TOTAL_MIB=558
-    HISTB_FLASH_TARGET_DESCRIPTION="Hi3798MV200 / verified seven-partition layout"
+    HISTB_DISK_LAYOUT=eight
+    HISTB_DISK_TOTAL_MIB=562
+    HISTB_FLASH_TARGET_DESCRIPTION="Hi3798MV200 / verified eight-partition layout"
     HISTB_TARGET_ID=hi3798mv200-hi3798mv2dmo
 
     # The pinned upstream board config is the 32-bit / 384 MiB default.  This
@@ -188,10 +189,10 @@ case "${HISTB_TARGET}" in
     # config, eMMC partition table and bootargs) and verifies every checksum.
     HISTB_SDK_TARGET_CONFIG_REL=sdk-configs/hi3798mv200/hi3798mv2dmo_hi3798mv200_64bit_cfg.mak
     HISTB_SDK_TARGET_CONFIG_SHA256=2bacddef6697959cf3ae7b3a6dd2b4bf001516fa8e2d8d8f96847002d8bf5435
-    HISTB_SDK_EMMC_PARTITIONS_SHA256=a6b01fdaef616f53f251d8de2f72eb3a0b4e9ce7db184bdd6b627a0be1268d7a
+    HISTB_SDK_EMMC_PARTITIONS_SHA256=f33bbd10fa69b7af24aedc563e25ae5b1313807af66ee5b1f7bde7707b74c7ca
     # 4.4 bootargs reserve MMZ with mmz=ddr,...; the 6.12 SDK owns its bootargs.
     HISTB_SDK_EMMC_BOOTARGS_REL=sdk-configs/hi3798mv200/emmc_bootargs.txt
-    HISTB_SDK_EMMC_BOOTARGS_SHA256=7615d702dd5fa39226ff7c2e5ebc509c277b8a3a0ae87fe057de54bd4202b64e
+    HISTB_SDK_EMMC_BOOTARGS_SHA256=e6ef0b0fc4a9f1efd25526b2a9907804b0e969b026efd7e121187d0a8a822a4e
     # SPC060-2 rootbox.mak differs from SPC050 (extra CFG_HI_ROOTFS_STRIP
     # block), so MV200 keeps its own target-owned patch.
     HISTB_SDK_ROOTBOX_PATCH_REL=sdk-configs/hi3798mv200/SDK-rootbox-HiSTB.patch
@@ -226,10 +227,10 @@ case "${HISTB_KERNEL_SERIES}" in
     fi
     HISTB_KERNEL_612=1
     # Full runtime and theme plus at least 64 MiB free in the shared image.
-    # eMMC p7 starts at 46 MiB and extends to the end of the device.
+    # eMMC p8 starts at 50 MiB and extends to the end of the device.
     HISTB_ROOTFS_SIZE_MIB=768
     HISTB_ROOTFS_LOGICAL_SIZE=$((HISTB_ROOTFS_SIZE_MIB * 1024 * 1024))
-    HISTB_DISK_TOTAL_MIB=$((46 + HISTB_ROOTFS_SIZE_MIB))
+    HISTB_DISK_TOTAL_MIB=$((50 + HISTB_ROOTFS_SIZE_MIB))
     # Release string embedded in the SDK kernel image and in every shipped
     # module's vermagic.
     common_sdk="${HISTB_KERNEL_612_SDK:-${HISTB_SDK_ROOT:-${HISTB_WORK_ROOT}/sdk}}"

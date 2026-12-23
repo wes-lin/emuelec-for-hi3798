@@ -46,8 +46,10 @@ PROFILE="${HISTB_DIR}/env.sh"
 grep -Fq 'HISTB_ROOTFS_PART=p9' "${PROFILE}"
 grep -Fq 'HISTB_ROOTFS_DEVICE=mmcblk0p9' "${PROFILE}"
 grep -Fq 'HISTB_DATA_DEVICE=mmcblk0p13' "${PROFILE}"
-grep -Fq 'HISTB_ROOTFS_PART=p7' "${PROFILE}"
-grep -Fq 'HISTB_ROOTFS_DEVICE=mmcblk0p7' "${PROFILE}"
+grep -Fq 'HISTB_ROOTFS_PART=p8' "${PROFILE}"
+grep -Fq 'HISTB_ROOTFS_DEVICE=mmcblk0p8' "${PROFILE}"
+grep -Fq 'HISTB_DISK_LAYOUT=eight' "${PROFILE}"
+grep -Fq 'HISTB_DISK_TOTAL_MIB=562' "${PROFILE}"
 grep -Fq 'HISTB_DATA_DEVICE=none' "${PROFILE}"
 grep -Fq 'rootfs_${HISTB_ROOTFS_SIZE_MIB}M.ext4' "${PROFILE}"
 grep -Fq 'CFG_HI_EMMC_ROOTFS_SIZE=${HISTB_ROOTFS_SIZE_MIB}' \
@@ -69,9 +71,9 @@ ASSEMBLER="${HISTB_DIR}/images/assemble_user_area.py"
 grep -Fq '"mv100": {' "${ASSEMBLER}"
 grep -Fq '"mv200": {' "${ASSEMBLER}"
 grep -Fq '("p9", 610, 6846)' "${ASSEMBLER}"
-grep -Fq '("p7", 46, 512)' "${ASSEMBLER}"
-grep -Fq '"total_mib": 7456' "${ASSEMBLER}"
-grep -Fq '"total_mib": 558' "${ASSEMBLER}"
+grep -Fq '("p8", 50, 512)' "${ASSEMBLER}"
+grep -Fq '("p7", 46, 4, {"source_bytes": 512 * 1024, "fill": 0xFF})' "${ASSEMBLER}"
+grep -Fq '"total_mib": 562' "${ASSEMBLER}"
 grep -Fq 'default="mv100"' "${ASSEMBLER}"
 grep -Fq 'ROOTFS_LOGICAL_SIZE="${HISTB_ROOTFS_LOGICAL_SIZE}"' \
   "${HISTB_DIR}/images/normalize-rootfs-image.sh"
@@ -156,6 +158,16 @@ grep -Fq 'HISTB_ENABLE_NETWORK' \
   "${OVERLAY}/etc/init.d/S81histb-network"
 ! grep -Eq '^[[:space:]]*(route|ip route)[[:space:]]' \
   "${OVERLAY}/etc/init.d/S81histb-network"
+# The MV200 boot path reads the p7 deviceinfo MAC before enabling the interface.
+grep -Fq 'histb-deviceinfo' "${OVERLAY}/etc/init.d/S81histb-network"
+grep -Fq 'get mac' "${OVERLAY}/etc/init.d/S81histb-network"
+grep -Fq 'hw ether' "${OVERLAY}/etc/init.d/S81histb-network"
+grep -Fq 'histb-emuelec-root-storage.conf' "${OVERLAY}/etc/init.d/S81histb-network"
+grep -Fq 'hi3798mv200*' "${OVERLAY}/etc/init.d/S81histb-network"
+grep -Fq 'apply_deviceinfo_mac' "${OVERLAY}/etc/init.d/S81histb-network"
+# The rootfs audit must ship the same deviceinfo helper bytes as the overlay.
+grep -Fq 'dump_and_compare /usr/sbin/histb-deviceinfo' \
+  "${HISTB_DIR}/checks/check-rootfs-image.sh"
 
 # WiFi -----------------------------------------------------------------------
 # EmulationStation probes /emuelec/scripts/batocera/batocera-wifi before it

@@ -51,7 +51,8 @@ Samba 的额外说明见 [SAMBA.md](SAMBA.md)。
 - `manifest.json`、`SHA256SUMS`：实际容量、内核版本和完整性记录。
 
 MV200 / 6.12 初始 ext4 根文件系统为 768 MiB，保留原有主题资源及至少
-64 MiB 空闲。eMMC p7 从 46 MiB 开始，启动参数让它延伸至设备末尾。
+64 MiB 空闲。eMMC p7 是 46 MiB 起 4 MiB 的 deviceinfo 分区，p8 根文件系统从
+50 MiB 开始，启动参数让它延伸至设备末尾。
 USB/TF 使用 p1 FAT32 `HISTBBOOT`、p2 ext4 `SYSTEM`，首次启动扩展根分区和文件系统。
 仅有 `rootfs` 的输出是文件系统，不可作为整盘镜像使用。
 

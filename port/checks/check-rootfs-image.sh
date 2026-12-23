@@ -293,9 +293,12 @@ dump_and_compare /usr/sbin/histb-mbr-grow \
   "${RESIZE_OVERLAY}/usr/sbin/histb-mbr-grow"
 dump_and_compare /usr/sbin/resize2fs \
   "${RESIZE_OVERLAY}/usr/sbin/resize2fs"
+dump_and_compare /usr/sbin/histb-deviceinfo \
+  "${RESIZE_OVERLAY}/usr/sbin/histb-deviceinfo"
 if [[ "${HISTB_TARGET}" = mv200 ]]; then
   "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${AUDIT_ROOT}/integration/usr/sbin/histb-mbr-grow"
   "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${AUDIT_ROOT}/integration/usr/sbin/resize2fs"
+  "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${AUDIT_ROOT}/integration/usr/sbin/histb-deviceinfo"
 fi
 for helper in histb-emuelec-stop histb-emuelec-supervisor \
   histb-manual-smoke histb-preflight histb-release-rollback histb-run-retroarch \

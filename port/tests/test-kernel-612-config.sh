@@ -92,12 +92,22 @@ entries = dict(line.split('=', 1) for line in text.splitlines() if '=' in line)
 if 'mmz=' in text:
     sys.exit(f'{path}: 6.12 bootargs still carry the 4.4 mmz= argument')
 for key, device in (
-    ('bootargs', 'mmcblk0p7'), ('bootargs_emmc', 'mmcblk0p7'),
+    ('bootargs', 'mmcblk0p8'), ('bootargs_emmc', 'mmcblk0p8'),
     ('bootargs_usb', 'sda2'), ('bootargs_tf', 'mmcblk1p2'),
 ):
     roots = [arg for arg in entries.get(key, '').split() if arg.startswith('root=')]
     if roots != [f'root=/dev/{device}']:
         sys.exit(f'{path}: {key} must select /dev/{device}')
+for key in ('bootargs', 'bootargs_emmc', 'bootargs_usb', 'bootargs_tf'):
+    parts = [arg for arg in entries.get(key, '').split()
+             if arg.startswith('blkdevparts=')]
+    if len(parts) != 1 or ',4M(deviceinfo),' not in parts[0] or '-(rootfs)' not in parts[0]:
+        sys.exit(f'{path}: {key} must carry deviceinfo before the rootfs')
+xml = path.with_name('emmc_partitions.xml').read_text()
+if 'PartitionName="deviceinfo"' not in xml or 'Start="46M" Length="4M"' not in xml:
+    sys.exit(f'{path.with_name("emmc_partitions.xml")}: missing p7 deviceinfo')
+if 'PartitionName="rootfs"' not in xml or 'Start="50M" Length="768M"' not in xml:
+    sys.exit(f'{path.with_name("emmc_partitions.xml")}: rootfs must start at 50M')
 cmd = entries.get('bootcmd', '')
 if not re.search(r'usb start.*fatload usb \d+:\d+.*HIKERNEL\.BIN.*'
                  r'fatload mmc \d+:\d+.*HIKERNEL\.BIN.*mmc read ', cmd):

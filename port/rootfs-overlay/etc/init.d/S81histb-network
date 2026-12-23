@@ -16,6 +16,39 @@ log_message()
     fi
 }
 
+# MV200 eMMC images carry the board MAC in the dedicated p7 deviceinfo
+# partition.  Program it before the interface is brought up so the static/DHCP
+# setup below and any later service see the factory address.  Every failure
+# path is non-fatal: the interface still comes up with its built-in MAC.
+apply_deviceinfo_mac()
+{
+    histb_target=
+    histb_mac=
+    histb_conf=/etc/histb-emuelec-root-storage.conf
+    [ -r "${histb_conf}" ] || return 0
+    histb_target="$(awk -F= '$1 == "target" { value = $2 } END { print value }' \
+        "${histb_conf}" 2>/dev/null || true)"
+    case "${histb_target}" in
+        hi3798mv200*) ;;
+        *) return 0 ;;
+    esac
+    [ -x /usr/sbin/histb-deviceinfo ] || return 0
+    histb_mac="$(/usr/sbin/histb-deviceinfo get mac 2>/dev/null || true)"
+    case "${histb_mac}" in
+        [0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]) ;;
+        *) return 0 ;;
+    esac
+    case "${histb_mac}" in
+        00:00:00:00:00:00|FF:FF:FF:FF:FF:FF|ff:ff:ff:ff:ff:ff) return 0 ;;
+    esac
+    case "${histb_mac}" in
+        [0-9A-Fa-f][13579bdfBDF]:*) return 0 ;;
+    esac
+    ifconfig "${DUT_INTERFACE}" hw ether "${histb_mac}" >/dev/null 2>&1 || return 0
+    log_message "HiSTB network MAC from deviceinfo: ${histb_mac}"
+    return 0
+}
+
 case "${1:-start}" in
     start|restart)
         if [ "${HISTB_ENABLE_NETWORK}" != "1" ]; then
@@ -32,6 +65,7 @@ case "${1:-start}" in
             exit 0
         fi
         ifconfig lo 127.0.0.1 up
+        apply_deviceinfo_mac
         if [ -n "${HISTB_DUT_ADDRESS}" ]; then
             ifconfig "${DUT_INTERFACE}" "${HISTB_DUT_ADDRESS}" netmask "${HISTB_DUT_NETMASK}" up
             log_message "HiSTB network ready: ${DUT_INTERFACE} static ${HISTB_DUT_ADDRESS}"
