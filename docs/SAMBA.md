@@ -17,6 +17,10 @@
 - 共享：`roms`（含 BIOS）、`savefiles`、`savestates`、`screenshots`。
 - 不共享系统根目录、SSH 密钥、网络密码、Samba 私有目录；不跟随共享中的符号链接。
 - 只用于可信局域网，不应把 445 端口转发至互联网。
+- 生成配置使用 `create mask = 0755` / `directory mask = 0755`：Samba 默认把 DOS
+  archive 属性映射为属主可执行位，从 Windows 复制进 `ports/` 的 `.run`、`.sh`
+  和游戏引擎因此保留 `+x`。若仍遇到 Ports 报 `port entry is not executable`，
+  在设备上执行 `chmod 755` 修复该入口文件即可。
 
 ## 账户：初始密码与运行时修改
 

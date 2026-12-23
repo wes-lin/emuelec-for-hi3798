@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='histb-samba-') as work:
     conf = (root/'run/smb.conf').read_text()
     for required in ['server min protocol = SMB2_02', 'map to guest = Never',
                      'smb ports = 445', 'follow symlinks = no', 'wide links = no',
+                     'create mask = 0755', 'directory mask = 0755',
                      '[roms]', '[savefiles]', '[savestates]', '[screenshots]']:
         assert required in conf, required
     assert 'path = /\n' not in conf

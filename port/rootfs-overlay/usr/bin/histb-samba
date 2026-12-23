@@ -103,7 +103,11 @@ prepare() {
     max log size = 256
     valid users = root
     read only = no
-    create mask = 0644
+    # Ports are copied in from a Windows PC over this share.  Samba maps the
+    # DOS archive attribute to the owner execute bit, so a 0644 mask strips +x
+    # from .run/.sh launchers and game engines and the Ports menu then refuses
+    # to start them ("port entry is not executable").  Keep the execute bit.
+    create mask = 0755
     directory mask = 0755
 
 [roms]
