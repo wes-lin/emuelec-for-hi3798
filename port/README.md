@@ -18,7 +18,11 @@ MV200 / 6.12 使用 SDK 公共平台包；独立游戏包由各自仓库构建�
 | `checks/`、`tests/` | ABI、依赖、配置、启动器与镜像检查 |
 | `runtime/`、`rootfs-overlay/`、`target/` | 设备运行文件与安装器 |
 
-默认 ES 由 `components/build-emulationstation.sh` 构建固定版本。
+默认 ES 由 `components/build-emulationstation.sh` 构建固定版本，依次应用
+`port/patches/` 下的静态补丁以及 `components/patch-es-{samba,languages,power,system-switch}.py`；
+其中 `patch-es-system-switch.py` 在 Quit 菜单加入动态的一次性内部/外部系统切换条目，
+`tests/test-es-system-switch.py` 在构建链中校验该补丁与中英文文案。
+
 SDLPAL、reVC、NFS3 引擎源码、补丁和依赖分别由独立游戏仓库维护，系统构建
 不再编译或烘入这三个游戏包；`integration/install-port.py` 仅作为通用可选
 安装工具，把已校验的独立包安装到运行时目录。
@@ -27,6 +31,11 @@ SDLPAL、reVC、NFS3 引擎源码、补丁和依赖分别由独立游戏仓库�
 `HISTB_PORT_DISPATCHER=1` 让包内启动器跳过自身兜底；`es_systems.cfg` 的 Ports 与
 TF-Ports 规则只扫描 `.run .RUN`，菜单入口是 `/storage/roms/ports/` 顶层的 `.run`
 包装脚本，包内启动器（`nfs3.sh`/`revc.sh`/`sdlpal.sh`）保持原名。
+
+6.12 的公共 rootfs 组件（`histb-resize-root`、`histb-system-switch` 及两份
+bootargs 镜像）以 SDK 公共打包器注入的版本为准；`rootfs-overlay/usr/sbin/`
+仍保留 `histb-resize-root`、`histb-mbr-grow`、`histb-deviceinfo`、`resize2fs`，
+其中 `histb-resize-root` 在 6.12 打包时会被 SDK runtime 版本覆盖。
 
 设备诊断条目由 `runtime/share/emulationstation/diagnostics/` 提供，按前端目录发现；
 独立测试和设备诊断即使不在构建链中被逐个调用，也属于维护入口。

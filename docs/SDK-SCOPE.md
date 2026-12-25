@@ -1,50 +1,43 @@
-# SDK scope, provenance, and publication boundary
+# SDK 边界、来源与发布范围
 
-For the legacy 4.4 workflow, this workspace records the HiSTBLinux SDK as a Git submodule at commit
-`fd20f78ab02934e71474dbb1d933c6ec911b01c9`. The SDK is fetched directly from
-its public upstream repository. Its files are not copied into this project's
-Git object database and are not relicensed under 0BSD.
+本工程使用两套内核工作流。当前主线是 Hi3798MV200 / Linux 6.12，旧 MV100 / 4.4
+配置保留兼容。
 
-The checkout is the complete upstream tree needed by the build, including the
-vendor cross-toolchain, kernel/BSP sources, Mali userspace inputs, host tools,
-and examples. A clean checkout does not include this project's generated
-`out/`, rootfs, images, caches, logs, or device backups; those are built locally
-and remain ignored.
+## MV200 / Linux 6.12
 
-The upstream SDK contains security-sensitive example areas and vendor tooling,
-including CA/OTP/HDCP/DRM provisioning samples, sample certificates/keys, and
-Windows flashing utilities. They are not used by this EmuELEC build. Do not
-replace sample material with production credentials, do not commit generated
-keys, and do not publish device-unique data. Review the SDK's own terms before
-redistributing it or any vendor binaries.
+统一构建（`build.sh`）委托同级工作区，使用并排的
+`HiSTBLinuxV100R005C00SPC060-6.12` SDK。SDK 源码位于独立仓库，不通过本仓库的
+Git 子模块获取，构建也不初始化它。MV100 仍为 4.4。
 
-The 4.4 workflow changes SDK integration files: `cfg.mak` is
-regenerated from the pinned board config with the target-specific rootfs size
-(MV100: p9 / 6846 MiB, MV200: p8 / 512 MiB, after the 4 MiB p7 deviceinfo partition), `rootbox.mak` receives a
-target-owned patch to compose the EmuELEC overlay
-(MV100: `port/patches/SDK-rootbox-HiSTB.patch` for the SPC050 tree,
-MV200: `port/sdk-configs/hi3798mv200/SDK-rootbox-HiSTB.patch` for the
-SPC060-2 tree, whose `rootbox.mak` has an extra `CFG_HI_ROOTFS_STRIP` block).
-Bootstrap verifies the exact SDK commit and config SHA-256 first, and the
-integration step verifies every installed config and patch SHA-256 before
-touching the SDK tree. Build scripts create ordinary files only and never
-access or flash a device.
+SDK 负责 `histb-common-v1` 内核、DTB、模块、固件、fastboot、bootargs 与 p7
+`deviceinfo.img`，并将它们作为一个配套包产生和校验。设备树预留 MMZ，因此 6.12
+bootargs 不需要 `mmz=`。EmuELEC 在组装 `/kmod` 前检查匹配的日期版本与模块
+vermagic，不再单独构建内核，也不维护另一套 6.12 bootargs 模板。
 
-## 6.12 kernel series
+EmuELEC 仍用 SDK extfs 工具组装 BusyBox rootfs，并保持 rootfs 容量与 eMMC 分区
+描述一致。SDK 镜像打包器消费审计后的 rootfs 和公共平台产物，并向 rootfs 注入
+`histb-resize-root`、`histb-system-switch` 和两份 64 KiB bootargs 镜像；ROM 归档
+只加入单独的 USB/TF 整盘镜像。不要在仓库中提交构建输出、厂商二进制或设备备份。
 
-For MV200, the [unified build](BUILD.md#mv200--linux-612) delegates to the
-side-by-side `HiSTBLinuxV100R005C00SPC060-6.12` SDK. This SDK is not the pinned
-submodule, and the build does not fetch or initialize it. MV100 remains 4.4-only.
+## 旧 4.4 工作流（兼容）
 
-The SDK owns the `histb-common-v1` kernel, DTB, modules, firmware, fastboot,
-and bootargs, and produces and validates them as a matched set. The device
-tree reserves MMZ, so the 6.12 bootargs do not need `mmz=`. EmuELEC stages
-the common artifacts and checks the matching kernel release and module
-vermagic before assembling `/kmod`; it no longer builds a separate kernel
-or owns a competing 6.12 bootargs template.
+旧流程将 SDK 作为 Git 子模块固定在 `WORKSPACE.lock` / `.gitmodules`（SPC050
+上游仓库），由子模块检出。其文件不进入本仓库 Git 对象库，也不按 0BSD 重新授权。
 
-EmuELEC still assembles its BusyBox rootfs with the SDK extfs tooling and
-keeps the rootfs size and eMMC partition description aligned. The SDK image
-packager consumes the audited rootfs and common platform artifacts; any
-requested ROMs are added only to the separate USB/TF whole-disk output.
-Do not commit build outputs, vendor binaries, or device backups here.
+该 SDK 检出是构建所需的完整上游树，包含厂商交叉工具链、内核/BSP、Mali 用户态
+输入、宿主工具和示例。干净检出不包含生成的 `out/`、rootfs、镜像、缓存、日志或
+设备备份；这些都在本地构建并保持忽略。
+
+上游 SDK 包含安全敏感的示例区域和厂商工具（CA/OTP/HDCP/DRM 配置样例、示例
+证书/密钥、Windows 刷机工具）。EmuELEC 构建不使用这些示例。不要把示例材料替换为
+生产凭据，不要提交生成的密钥，也不要发布设备唯一数据。重新分发 SDK 或任何厂商
+二进制前请核对 SDK 自身条款。
+
+旧 4.4 流程会修改 SDK 集成文件：`cfg.mak` 由固定板级配置重新生成（含目标 rootfs
+容量，MV100 为 p9 / 6846 MiB、MV200 为 p8 / 512 MiB，位于 4 MiB p7 deviceinfo
+之后），`rootbox.mak` 接受目标自有补丁以组合 EmuELEC overlay（MV100：
+`port/patches/SDK-rootbox-HiSTB.patch` 对应 SPC050 树；MV200：
+`port/sdk-configs/hi3798mv200/SDK-rootbox-HiSTB.patch` 对应 SPC060-2 树，其
+`rootbox.mak` 多一个 `CFG_HI_ROOTFS_STRIP` 区块）。bootstrap 先校验精确 SDK
+提交与配置 SHA-256，集成步骤在修改 SDK 树前校验每个安装配置和补丁的 SHA-256。
+构建脚本只创建普通文件，不访问或写入设备。

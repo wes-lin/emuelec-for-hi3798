@@ -71,8 +71,9 @@ Samba 正常，按 [SSH.md](SSH.md) 排查。
 
 ## 构建
 
-Samba 作为独立交叉编译组件接入 `port/build-all.sh`，前端两个受支持版本
-均在原有 HiSTB 补丁后调用 `port/components/patch-es-samba.py` 加菜单。
+Samba 作为独立交叉编译组件接入 `port/build-all.sh`。当前只支持一个固定版本的
+EmulationStation（`port/components/build-emulationstation.sh`），在其原有 HiSTB
+补丁顺序之后调用 `port/components/patch-es-samba.py` 加入菜单。
 不使用来历不明的预编译服务程序，也不修改现有游戏或存档。
 
 当前固定 Samba 4.24.9，源码 SHA-256 为

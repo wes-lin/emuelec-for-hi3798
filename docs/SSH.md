@@ -107,7 +107,8 @@ nc -w 3 127.0.0.1 22            # 本机能否拿到 banner
 
 ## 与 Samba 的关系
 
-两者独立。Samba 的 445 不受 DSCP 影响，但**默认关闭且必须先设密码**
-（`histb-samba password`，交互输入），详见 [SAMBA.md](SAMBA.md)。
+两者独立。Samba 的 445 不受 DSCP 影响，但**默认关闭**；公开镜像首次启用时会用
+镜像内预置的初始 NT 哈希自动生成 Samba 账户，不需要先手动设密码，详见
+[SAMBA.md](SAMBA.md)。
 重刷 TF 卡会清空 `/storage`，Samba 账户数据库随之消失，需要重新设置；
 SSH 账户在 rootfs 里，不受重刷影响。

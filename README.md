@@ -28,6 +28,17 @@ bash build.sh --reuse-sdk --reuse-emuelec --outputs partitions disk
 卷标统一为 `HISTBBOOT`、`SYSTEM`，首次启动扩展根分区及文件系统。
 整盘镜像可通过 `--emuelec-roms-tar` 注入资源归档；eMMC 分区包不注入 ROM。
 
+## 内部与外部系统切换
+
+公共打包器给 rootfs 注入 `/usr/sbin/histb-system-switch` 和两份 64 KiB
+bootargs 镜像（`/etc/histb-bootargs-auto.bin`、`/etc/histb-bootargs-force-emmc.bin`）。
+`port/components/patch-es-system-switch.py` 在 EmulationStation 的 Quit 菜单加入
+动态切换条目：从内部 eMMC 启动时显示“切换到外部系统”，从 TF/USB 启动时显示
+“切换到内部系统”；点击确认后调用 `histb-system-switch switch`，改写 eMMC p2
+并重启，内部系统启动后由公共 `histb-resize-root` 恢复默认 USB → TF → eMMC 顺序。
+菜单文案包含英文、简体中文和繁体中文，不出现具体产品名。
+适配补丁由 `port/tests/test-es-system-switch.py` 在 `port/build-all.sh` 中校验。
+
 ## 游戏与系统使用
 
 - [TF 卡应用目录和介质配置](docs/TF-CARD.md)
