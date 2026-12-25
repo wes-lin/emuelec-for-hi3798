@@ -103,6 +103,7 @@ fi
 "${SCRIPT_DIR}/tests/test-ssh-backend.sh"
 python3 "${SCRIPT_DIR}/tests/test-samba-backend.py"
 python3 "${SCRIPT_DIR}/tests/test-es-languages.py"
+python3 "${SCRIPT_DIR}/tests/test-es-system-switch.py"
 python3 "${SCRIPT_DIR}/tests/test-es-restart.py"
 "${SCRIPT_DIR}/tests/test-display-mode.sh"
 "${SCRIPT_DIR}/tests/test-retroarch-settings.sh"

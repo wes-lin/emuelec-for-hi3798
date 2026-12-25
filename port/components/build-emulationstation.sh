@@ -240,6 +240,7 @@ patch -d "${ES_SRC}" -p1 < "${SCRIPT_DIR}/patches/EmulationStation-DefaultSplash
 python3 "${SCRIPT_DIR}/components/patch-es-samba.py" "${ES_SRC}"
 python3 "${SCRIPT_DIR}/components/patch-es-languages.py" "${ES_SRC}"
 python3 "${SCRIPT_DIR}/components/patch-es-power.py" "${ES_SRC}"
+python3 "${SCRIPT_DIR}/components/patch-es-system-switch.py" "${ES_SRC}"
 python3 "${SCRIPT_DIR}/components/apply-es-font.py" "${OVERLAY}" "${ES_SRC}"
 
 echo "[7/7] EmulationStation GLES1 / Mali-fbdev"
