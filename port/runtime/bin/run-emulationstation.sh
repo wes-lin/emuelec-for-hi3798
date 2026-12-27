@@ -159,29 +159,6 @@ if [ -f "${ES_SETTINGS}" ] && grep -Fq 'name="AudioDevice" value="PCM"' "${ES_SE
     trap - EXIT HUP INT TERM
 fi
 
-# The AIAO driver resets its software gain to 30 on every module load, and the
-# frontend only writes the mixer when the slider moves.  Restore the saved
-# "audio.volume" from emuelec.conf once per frontend start so the player's TV
-# volume survives a reboot.  A missing/invalid value keeps the driver default.
-EMUELEC_CONF=${STORAGE_ROOT}/.config/emuelec/configs/emuelec.conf
-if [ -x "${RUNTIME_ROOT}/bin/histb-audio-volume" ] && [ -f "${EMUELEC_CONF}" ]; then
-    saved_volume=$(awk -F= '
-        $0 !~ /^[#;]/ && $1 == "audio.volume" { sub(/^[^=]*=/, ""); value = $0 }
-        END { print value }
-    ' "${EMUELEC_CONF}" 2>/dev/null || true)
-    case "${saved_volume}" in
-        ''|*[!0-9]*) ;;
-        *)
-            if [ "${saved_volume}" -le 100 ]; then
-                ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${RUNTIME_ROOT}/share/alsa/alsa.conf} \
-                "${RUNTIME_ROOT}/bin/histb-runtime-exec" "${RUNTIME_ROOT}" \
-                    "${RUNTIME_ROOT}/bin/histb-audio-volume" set "${saved_volume}" \
-                    >/dev/null 2>&1 || true
-            fi
-            ;;
-    esac
-fi
-
 # This EmulationStation revision discovers themes only below its writable
 # config directory (or /etc).  Expose every theme shipped in the selected
 # built-in/A-B runtime as a managed link there, so rollback also rolls the

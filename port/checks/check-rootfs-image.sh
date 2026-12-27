@@ -100,16 +100,6 @@ grep -qx "abi=${HISTB_ABI_LABEL}" "${IMAGE_RUNTIME}/BUILD-INFO"
 [[ -x "${IMAGE_RUNTIME}/bin/histb-runtime-exec" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/histb-controller-db-select" ]]
 [[ -x "${IMAGE_RUNTIME}/bin/emuelec-utils" ]]
-if [[ "${HISTB_KERNEL_612:-0}" = 1 ]]; then
-  [[ -x "${IMAGE_RUNTIME}/bin/histb-audio-volume" ]] || {
-    echo 'rootfs is missing the saved-volume restore helper: bin/histb-audio-volume' >&2
-    exit 1
-  }
-  grep -Fq 'histb-audio-volume' "${IMAGE_RUNTIME}/bin/run-emulationstation.sh" || {
-    echo 'frontend launcher does not restore the saved system volume' >&2
-    exit 1
-  }
-fi
 [[ -f "${IMAGE_RUNTIME}/share/sdl/gamecontrollerdb.txt" ]]
 grep -aFq 'HISTB_GAMECONTROLLERDB' "${IMAGE_RUNTIME}/bin/emulationstation"
 grep -aFq 'SDL controller mappings from' "${IMAGE_RUNTIME}/bin/emulationstation"

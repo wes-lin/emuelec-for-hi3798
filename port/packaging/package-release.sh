@@ -62,10 +62,6 @@ for required in \
     exit 1
   fi
 done
-if [[ "${HISTB_KERNEL_612}" = 1 && ! -f "${OVERLAY}/bin/histb-audio-volume" ]]; then
-  echo "missing packaged runtime input: ${OVERLAY}/bin/histb-audio-volume" >&2
-  exit 1
-fi
 for theme_system in ${HISTB_THEME_SYSTEMS}; do
   for theme_asset in "assets/logos2/${theme_system}.png" \
                      "assets/arts/${theme_system}.jpg"; do
@@ -130,9 +126,6 @@ if [[ "${HISTB_TARGET}" == mv200 ]]; then
   cp -a "${OVERLAY}/share/ppsspp" "${RELEASE_STAGE}/share/"
   install -m 0755 "${OVERLAY}/bin/ports-launch.sh" \
     "${RELEASE_STAGE}/bin/"
-fi
-if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
-  install -m 0755 "${OVERLAY}/bin/histb-audio-volume" "${RELEASE_STAGE}/bin/"
 fi
 for core in "${CORE_NAMES[@]}"; do
   install -m 0755 "${OVERLAY}/lib/libretro/${core}_libretro.so" \

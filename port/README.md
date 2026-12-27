@@ -19,9 +19,13 @@ MV200 / 6.12 使用 SDK 公共平台包；独立游戏包由各自仓库构建�
 | `runtime/`、`rootfs-overlay/`、`target/` | 设备运行文件与安装器 |
 
 默认 ES 由 `components/build-emulationstation.sh` 构建固定版本，依次应用
-`port/patches/` 下的静态补丁以及 `components/patch-es-{samba,languages,power,system-switch}.py`；
+`port/patches/` 下的静态补丁以及 `components/patch-es-{samba,languages,power,system-switch,volume}.py`；
 其中 `patch-es-system-switch.py` 在 Quit 菜单加入动态的内部/外部系统切换条目，
 `tests/test-es-system-switch.py` 在构建链中校验该补丁与中英文文案。
+`patch-es-volume.py` 把默认音乐音量对齐系统音量（`MusicVolume` 与 `SystemVolume` 同值）、
+把默认混音器名从树莓派的 `PCM` 改为 AIAO 的 `Master`，并在 ES 打开音频后由
+`AudioManager::init()` 恢复 `emuelec.conf` 中已保存的 `audio.volume`（AIAO 驱动在音频流打开前
+会丢弃混音器写入，模块加载时增益重置为 30）。`tests/test-es-volume-default.py` 校验以上行为。
 
 SDLPAL、reVC、NFS3 引擎源码、补丁和依赖分别由独立游戏仓库维护，系统构建
 不再编译或烘入这三个游戏包；`integration/install-port.py` 仅作为通用可选

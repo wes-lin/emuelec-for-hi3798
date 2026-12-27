@@ -120,16 +120,18 @@ grep -Fq "name=\"ScreenSaverTime\"" \
 # The board's AIAO mixer is "Master"; the launcher migrates the stale PCM default.
 grep -Fq "AudioDevice\" value=\"PCM\"" \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
-# The AIAO driver resets its gain on module load, so the saved audio.volume
-# must be applied to the mixer once per frontend start.
-grep -Fq 'histb-audio-volume' \
-  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+# The AIAO driver resets its gain on module load and ignores writes until the
+# frontend opens the PCM, so ES restores audio.volume in AudioManager::init().
+grep -Fq 'HISTB_VOLUME_RESTORE' \
+  "${HISTB_DIR}/components/patch-es-volume.py"
+grep -Fq 'AudioManager.cpp' \
+  "${HISTB_DIR}/components/patch-es-volume.py"
 grep -Fq 'audio.volume' \
-  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
-grep -Fq 'histb-audio-volume.c' \
-  "${HISTB_DIR}/integration/install-runtime.sh"
-grep -Fq 'histb-audio-volume' \
-  "${HISTB_DIR}/packaging/package-release.sh"
+  "${HISTB_DIR}/components/patch-es-volume.py"
+grep -Fq 'VolumeControl::getInstance()->setVolume' \
+  "${HISTB_DIR}/components/patch-es-volume.py"
+grep -Fq 'patch-es-volume.py' \
+  "${HISTB_DIR}/components/build-emulationstation.sh"
 grep -Fq 'share/libretro' "${HISTB_DIR}/packaging/package-release.sh"
 grep -Fq 'rootfs_minimum_free_bytes' "${HISTB_DIR}/checks/check-rootfs-image.sh"
 
