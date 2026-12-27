@@ -22,4 +22,12 @@ install -m 755 "$SCRIPT_DIR/runtime/bin/histb-runtime-exec" "$destination/bin/hi
  ${LDFLAGS} -L"$destination/lib" -Wl,-rpath,/opt/emuelec/lib \
  -lSDL2 -lEGL -lGLESv2 -ldl -lpthread -lm -lrt
 "$SCRIPT_DIR/checks/check-elf-abi.sh" "$destination/bin/histb-sdl2-smoke"
+if [[ "${HISTB_KERNEL_612:-0}" = 1 ]]; then
+  # Restores the saved "audio.volume" to the AIAO Master mixer at frontend
+  # start; the driver resets its gain to 30 on every module load.
+  "${CC}" ${CPPFLAGS} ${CFLAGS} -I"${HISTB_ALSA_INCLUDE}" \
+    "$SCRIPT_DIR/runtime/src/histb-audio-volume.c" -o "$destination/bin/histb-audio-volume" \
+    ${LDFLAGS} -L"$destination/lib" -Wl,-rpath,/opt/emuelec/lib -lasound
+  "$SCRIPT_DIR/checks/check-elf-abi.sh" "$destination/bin/histb-audio-volume"
+fi
 echo "Installed shared runtime into $destination"

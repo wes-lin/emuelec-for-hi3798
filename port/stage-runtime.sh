@@ -94,6 +94,10 @@ for required in \
     exit 1
   fi
 done
+if [[ "${HISTB_KERNEL_612}" = 1 && ! -f "${OVERLAY}/bin/histb-audio-volume" ]]; then
+  echo "missing runtime input: ${OVERLAY}/bin/histb-audio-volume" >&2
+  exit 1
+fi
 for core in "${CORE_NAMES[@]}"; do
   required="${OVERLAY}/lib/libretro/${core}_libretro.so"
   if [[ ! -f "${required}" ]]; then
@@ -378,6 +382,9 @@ for binary in \
     "${OVERLAY}/bin/histb-egl-gles1-smoke"; do
   "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${binary}"
 done
+if [[ "${HISTB_KERNEL_612}" = 1 ]]; then
+  "${SCRIPT_DIR}/checks/check-elf-abi.sh" "${OVERLAY}/bin/histb-audio-volume"
+fi
 
 for core in "${CORE_NAMES[@]}"; do
   "${SCRIPT_DIR}/checks/check-elf-abi.sh" \

@@ -140,6 +140,48 @@ if ! grep -Fq 'name="ScreenSaverTime"' "${ES_SETTINGS}" 2>/dev/null; then
     trap - EXIT HUP INT TERM
 fi
 
+# EmuELEC's default AudioDevice is the Raspberry Pi mixer "PCM".  The
+# Hi3798MV200 AIAO sound card has no such element; it exposes "Master"
+# ("Master Playback Volume").  A saved "PCM" makes VolumeControl log
+# "Unable to find mixer PCM" and search for an alternative on every start.
+# Rewrite that stale value once; any other mixer the player chose is kept.
+if [ -f "${ES_SETTINGS}" ] && grep -Fq 'name="AudioDevice" value="PCM"' "${ES_SETTINGS}"; then
+    ES_SETTINGS_TMP=${ES_SETTINGS}.new.$$
+    trap 'rm -f -- "${ES_SETTINGS_TMP}"' EXIT HUP INT TERM
+    awk '
+        /name="AudioDevice"/ && /value="PCM"/ {
+            sub(/value="PCM"/, "value=\"Master\"")
+        }
+        { print }
+    ' "${ES_SETTINGS}" >"${ES_SETTINGS_TMP}"
+    chmod 0644 "${ES_SETTINGS_TMP}"
+    mv -f "${ES_SETTINGS_TMP}" "${ES_SETTINGS}"
+    trap - EXIT HUP INT TERM
+fi
+
+# The AIAO driver resets its software gain to 30 on every module load, and the
+# frontend only writes the mixer when the slider moves.  Restore the saved
+# "audio.volume" from emuelec.conf once per frontend start so the player's TV
+# volume survives a reboot.  A missing/invalid value keeps the driver default.
+EMUELEC_CONF=${STORAGE_ROOT}/.config/emuelec/configs/emuelec.conf
+if [ -x "${RUNTIME_ROOT}/bin/histb-audio-volume" ] && [ -f "${EMUELEC_CONF}" ]; then
+    saved_volume=$(awk -F= '
+        $0 !~ /^[#;]/ && $1 == "audio.volume" { sub(/^[^=]*=/, ""); value = $0 }
+        END { print value }
+    ' "${EMUELEC_CONF}" 2>/dev/null || true)
+    case "${saved_volume}" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "${saved_volume}" -le 100 ]; then
+                ALSA_CONFIG_PATH=${ALSA_CONFIG_PATH:-${RUNTIME_ROOT}/share/alsa/alsa.conf} \
+                "${RUNTIME_ROOT}/bin/histb-runtime-exec" "${RUNTIME_ROOT}" \
+                    "${RUNTIME_ROOT}/bin/histb-audio-volume" set "${saved_volume}" \
+                    >/dev/null 2>&1 || true
+            fi
+            ;;
+    esac
+fi
+
 # This EmulationStation revision discovers themes only below its writable
 # config directory (or /etc).  Expose every theme shipped in the selected
 # built-in/A-B runtime as a managed link there, so rollback also rolls the

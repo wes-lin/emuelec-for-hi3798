@@ -117,6 +117,19 @@ grep -Fq 'HISTB_SCREENSAVER_MS:-1800000' \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
 grep -Fq "name=\"ScreenSaverTime\"" \
   "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+# The board's AIAO mixer is "Master"; the launcher migrates the stale PCM default.
+grep -Fq "AudioDevice\" value=\"PCM\"" \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+# The AIAO driver resets its gain on module load, so the saved audio.volume
+# must be applied to the mixer once per frontend start.
+grep -Fq 'histb-audio-volume' \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+grep -Fq 'audio.volume' \
+  "${HISTB_DIR}/runtime/bin/run-emulationstation.sh"
+grep -Fq 'histb-audio-volume.c' \
+  "${HISTB_DIR}/integration/install-runtime.sh"
+grep -Fq 'histb-audio-volume' \
+  "${HISTB_DIR}/packaging/package-release.sh"
 grep -Fq 'share/libretro' "${HISTB_DIR}/packaging/package-release.sh"
 grep -Fq 'rootfs_minimum_free_bytes' "${HISTB_DIR}/checks/check-rootfs-image.sh"
 
