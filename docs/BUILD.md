@@ -15,7 +15,8 @@ bash build.sh --reuse-sdk --reuse-emuelec --outputs partitions disk
 6.12 移植树；此入口不会使用旧 bootstrap 替换它。
 
 6.12 构建会在 EmulationStation 源树上调用 `port/components/patch-es-system-switch.py`
-加入动态系统切换菜单项，并把公共 SDK 的 `/usr/sbin/histb-system-switch` 与
+加入动态系统切换菜单项（选择持久生效，直到下一次切换），并把公共 SDK 的
+`/usr/sbin/histb-system-switch` 与
 `/etc/histb-bootargs-auto.bin`、`/etc/histb-bootargs-force-emmc.bin` 注入 rootfs
 （由 SDK 公共打包器完成）；`port/build-all.sh` 运行 `test-es-system-switch.py`
 校验补丁与中英文文案。

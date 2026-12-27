@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Add the dynamic one-shot boot-medium switch entry to the EmuELEC quit menu.
+"""Add the dynamic boot-medium switch entry to the EmuELEC quit menu.
 
 The label depends on the medium this frontend is running from: internal (eMMC)
 offers switching to the external system, external (TF/USB) offers switching to
 the internal system.  The switch is shared by every system on the board
 (HisiELEC, EmuELEC, Debian, ...), so no product name appears in the labels.
+The choice is persistent until the user switches again.
 Both English source strings and the zh_CN / zh_TW PO translations are handled
 here so a fresh build keeps all three languages.
 """
